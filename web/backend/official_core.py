@@ -26,7 +26,6 @@ import tempfile
 import traceback
 from pathlib import Path, PurePosixPath
 from typing import Any
-from urllib.parse import urlparse
 
 
 def _default_core_src() -> Path:
@@ -55,8 +54,6 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("OfficialPsychoPyWebBackend")
 
 _SAFE_NAME_RE = re.compile(r"[^\w. -]+")
-_BROWSER_SCHEMES = ("webfs:", "browser:", "indexeddb:", "blob:")
-_BROWSER_ROOTS = ("/webfs/", "webfs/")
 
 
 class OfficialBackendError(RuntimeError):
@@ -122,29 +119,18 @@ def json_safe(value: Any) -> Any:
 
 
 def is_browser_virtual_path(value: str | None) -> bool:
-    """Return whether a path names browser/WebFS storage, not server storage."""
+    """Identify client URLs and file input placeholders for diagnostics."""
     if not value:
         return False
     normalized = str(value).strip().replace("\\", "/").lower()
-    if normalized.startswith(("http://", "https://")):
-        parsed = urlparse(normalized)
-        normalized = parsed.path or normalized
-    if normalized.startswith(_BROWSER_SCHEMES):
-        return True
-    if normalized in {"/webfs", "webfs"} or normalized.startswith(_BROWSER_ROOTS):
-        return True
-    # Browser file inputs commonly expose this placeholder on Windows.
-    if normalized.startswith("c:/fakepath/"):
-        return True
-    return False
+    return "://" in normalized or normalized.startswith(("blob:", "browser:", "c:/fakepath/"))
 
 
 def safe_leaf_name(value: str | None, default_name: str) -> str:
     """Extract a harmless filename from a client/browser path.
 
-    The backend never treats `/webfs/...`, browser fake paths, or user supplied
-    absolute paths as server paths. Only a sanitized leaf name is preserved for
-    official PsychoPy's filename-sensitive code.
+    Only a sanitized leaf name is preserved for PsychoPy's filename-sensitive
+    code. Client paths are never opened on the server.
     """
     raw = str(value or default_name).strip()
     raw = raw.split("?", 1)[0].split("#", 1)[0].replace("\\", "/").rstrip("/")
@@ -160,12 +146,7 @@ def safe_leaf_name(value: str | None, default_name: str) -> str:
 
 
 def temp_path(value: str | None, default_name: str = "experiment.psyexp", *, root: Path | None = None) -> Path:
-    """Map a client path to an isolated server temp path.
-
-    Browser/WebFS paths are virtual client storage and must never be used as
-    server filesystem paths. This helper deliberately keeps WebFS separate by
-    preserving only a sanitized filename inside a fresh temp directory.
-    """
+    """Map a sanitized client filename to an isolated temporary directory."""
     root = root or Path(tempfile.mkdtemp(prefix=TEMP_PREFIX))
     path = root / safe_leaf_name(value, default_name)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -175,16 +156,6 @@ def temp_path(value: str | None, default_name: str = "experiment.psyexp", *, roo
 def safe_relative_path(value: str) -> Path:
     """Sanitize a resource path for materializing browser-provided sidecars."""
     raw = str(value).strip().split("?", 1)[0].split("#", 1)[0].replace("\\", "/")
-    lowered = raw.lower()
-    if lowered.startswith("webfs://"):
-        raw = raw[len("webfs://"):]
-    elif lowered.startswith("webfs:"):
-        raw = raw[len("webfs:"):]
-    if raw.lower().startswith("/webfs/"):
-        raw = raw[len("/webfs/"):]
-    elif raw.lower() == "/webfs":
-        raw = ""
-
     parts: list[str] = []
     for part in PurePosixPath(raw).parts:
         if part in {"", ".", "..", "/"} or part.endswith(":"):
@@ -202,9 +173,8 @@ def safe_relative_path(value: str) -> Path:
 def materialize_resources(root: Path, resources: Any) -> list[str]:
     """Write browser-provided resource contents into the isolated temp tree.
 
-    Resources are optional and intentionally copy-by-value. The backend does not
-    dereference WebFS paths; callers must send content if official PsychoPy needs
-    sidecar files such as conditions spreadsheets or media.
+    Callers send the contents of files that PsychoPy needs to read, such as
+    conditions spreadsheets. Media can be represented by placeholders.
     """
     if not resources:
         return []
@@ -316,7 +286,7 @@ def _prepare_psyexp(
         if is_browser_virtual_path(psyexp_path):
             raise OfficialBackendError(
                 "virtual-psyexp-content-required",
-                "psyexpContent is required because psyexpPath names browser/WebFS storage, not a server file",
+                "psyexpContent is required because psyexpPath is a browser URL or placeholder",
                 psyexpPath=psyexp_path,
             )
         raise OfficialBackendError(
@@ -573,7 +543,7 @@ def official_import_conditions(
     Mirrors the desktop liaison call so the browser build shows an identical
     "N conditions / M parameters" summary and parses exactly like the desktop.
 
-    The backend is sandboxed and never dereferences WebFS/client paths, so the
+    The backend is sandboxed and never dereferences client paths, so the
     caller must send the file's content via ``resources``; we materialize it into
     an isolated temp dir and hand official PsychoPy the real path. Returns
     ``[trialList, fieldNames]`` (JSON-safe), matching the liaison result shape.
@@ -594,7 +564,7 @@ def official_import_conditions(
             raise OfficialBackendError(
                 "conditions-content-required",
                 "Conditions file content was not provided; send it via `resources` "
-                "so the sandboxed backend can read it (WebFS paths are not dereferenced)",
+                "so the sandboxed backend can read it",
                 fileName=file_name,
             )
         conditions, field_names = importConditions(

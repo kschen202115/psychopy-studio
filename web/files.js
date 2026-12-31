@@ -22,10 +22,10 @@ async function openDialog({ types, multiple }) {
     }
 }
 
-async function saveDialog({ types, suggestedName }) {
+async function saveDialog({ types, suggestedName, startIn }) {
     if (!window.showSaveFilePicker) return { name: suggestedName };
     try {
-        return await window.showSaveFilePicker({ types, suggestedName });
+        return await window.showSaveFilePicker({ types, suggestedName, startIn });
     } catch (error) {
         if (error.name !== "AbortError") throw error;
     }
@@ -78,12 +78,15 @@ async function collectFolder(folder, entries, prefix = "") {
     }
 }
 
-export async function pickFolder() {
+export async function pickFolder(options = {}) {
     const entries = new Map();
     let folder;
     if (window.showDirectoryPicker) {
         try {
-            folder = await window.showDirectoryPicker();
+            folder = await window.showDirectoryPicker(options);
+            if (options.startIn && (await folder.resolve(options.startIn))?.length !== 1) {
+                throw new Error(`Select the folder containing ${options.startIn.name}.`);
+            }
             await collectFolder(folder, entries);
         } catch (error) {
             if (error.name !== "AbortError") throw error;

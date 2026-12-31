@@ -963,9 +963,10 @@ export class Experiment {
      * Run this experiment in JS.
      * 
      * @param {boolean} compile If true, compile the experiment to JS before running
+     * @param {FileSystemDirectoryHandle} [folder] Authorized browser export folder
      */
-    async runJS(compile=true) {
-        if (!python) return webPython.psychojs.run(this)
+    async runJS(compile=true, folder) {
+        if (!python) return webPython.psychojs.run(this, folder)
         // wait for settings
         await this.ready
         // compile first if requested

@@ -302,7 +302,17 @@ async function stopPython(executable) {
 }
 
 async function runJS() {
-    if (!python) return current.experiment.runJS()
+    if (!python) {
+        const experiment = current.experiment
+        if (!window.showDirectoryPicker || !window.showSaveFilePicker) return experiment.runJS()
+        if (!experiment.file.handle?.createWritable && !(await file_save_as())) return
+        // Request the folder before opening a tab or saving edits to an existing file.
+        const folder = await web.files.requestExperimentFolder(experiment.file.handle)
+        if (!folder || experiment !== current.experiment) return
+        if (experiment.history.past.length && !(await file_save())) return
+        if (experiment.history.past.length || experiment !== current.experiment) return
+        return experiment.runJS(true, folder)
+    }
     // if no file, save as
     if (current.experiment.file?.file === undefined) {
         await file_save_as()

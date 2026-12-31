@@ -193,7 +193,8 @@ export async function browseFileSave(
     } else {
         const handle = await web.files.saveDialog({
             types: filters,
-            suggestedName: parsePath(defaultFile).name
+            suggestedName: parsePath(defaultFile).name,
+            startIn: web.files.experimentFolder()
         })
         if (!handle) return
         output = { ...parsePath(handle.name), handle }

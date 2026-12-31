@@ -3,22 +3,29 @@ import { getFile, pickFolder } from "./files.js";
 
 // File handles stay in the current Builder tab. Only relative names go in XML.
 const resources = new SvelteMap();
+const picked = new Map();
 let directory;
 
 export function resetResources() {
     directory = undefined;
     resources.clear();
+    picked.clear();
+}
+
+export function experimentFolder() {
+    return directory;
 }
 
 export async function rememberResource(file) {
     const parts = directory && file.handle.kind === "file" ? await directory.resolve(file.handle) : null;
     const path = parts ? parts.join("/") : file.name;
     resources.set(path, file.handle);
+    picked.set(path, file.handle);
     return path;
 }
 
-export async function selectResourceFolder() {
-    const selected = await pickFolder();
+export async function selectResourceFolder(options) {
+    const selected = await pickFolder(options);
     if (!selected) return;
     const { folder, entries } = selected;
     directory = folder;
@@ -28,11 +35,28 @@ export async function selectResourceFolder() {
         if (/\.(psyexp|psyrun|zip|html|js|py)$/i.test(path)) continue;
         resources.set(path, handle);
     }
+    // Files picked individually before the first pilot may live outside the project.
+    for (const [path, handle] of picked) resources.set(path, handle);
+    return folder;
 }
 
-export async function readResource(path) {
+export async function requestExperimentFolder(file) {
+    // A file handle alone gives no access to its parent. Save As may also have
+    // moved the experiment out of the previously selected directory.
+    if (directory && (await directory.resolve(file))?.length === 1) {
+        const permission = await directory.requestPermission({ mode: "readwrite" });
+        if (permission !== "granted") throw new Error("Allow writing to the experiment folder to run the experiment.");
+        return directory;
+    }
+    return selectResourceFolder({ mode: "readwrite", startIn: file });
+}
+
+export async function readResource(path, destination) {
     const handle = resources.get(path.replaceAll("\\", "/").replace(/^\.\//, ""));
     if (!handle) throw new Error(`Select the experiment folder to read ${path}.`);
+    if (destination && handle.kind === "file" && !await destination.isSameEntry(handle)) {
+        throw new Error(`A different file already exists at ${path}. Choose the project's file or rename the resource.`);
+    }
     return getFile(handle);
 }
 

@@ -12,14 +12,15 @@ would enable commands that require desktop services.
 | [resources.js](resources.js) | Tab-local file references, directory-relative paths and conditions data |
 | [python.js](python.js) | Builder liaison messages and compilation through the [Pyodide worker](../src/lib/official/pyodideWorker.js) |
 | [backend/](backend/README.md) | PsychoPy compiler commands, Pyodide build scripts and an optional local WebSocket server |
-| [preview.js](preview.js) | Open the pilot tab during the user gesture, compile, prepare its files and clean them up after the tab closes |
-| [psychojsLib.js](psychojsLib.js) | Resolve the version named by the compiler and fetch the shared PsychoJS library |
-| [previewStorage.js](previewStorage.js) | IndexedDB storage for temporary previews and versioned libraries |
-| [preview-sw.js](../static/preview-sw.js) | Serve each pilot at `preview/<id>/` under the app root, including shared library references |
+| [preview.js](preview.js) | Connect each pilot to the Builder tab and release its in-memory files when the pilot closes |
+| [pilotFiles.js](pilotFiles.js) | Prepare HTML, scripts and resources for preview and write them to the authorized experiment directory |
+| [psychojsLib.js](psychojsLib.js) | Read the compiler's version of PsychoJS from `lib/` and fetch missing files |
+| [preview-sw.js](../static/preview-sw.js) | Request individual files from Builder over a message channel for `preview/<id>/` URLs |
 
-The database name remains compatible with earlier versions. Preview cleanup
-deletes only the current pilot's prefix. Experiment files and resource folder
-permissions stay outside the preview store.
+The service worker receives only the requested file from the pilot manifest.
+Directory handles stay in Builder. Closing a pilot releases its URL and leaves
+the folder intact. A browser without native directory pickers uses the same
+preview protocol with in-memory files only.
 
 From the repository root, run `npm run web:build` and `npm run test:web`.
 See the [root README](../README.md) for prerequisites and subdirectory hosting.

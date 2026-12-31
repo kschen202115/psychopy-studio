@@ -1,15 +1,4 @@
-// Keep the existing IndexedDB name and keys so cached PsychoJS versions survive upgrades.
-const DB_NAME = "PsychoPyWebFS";
-const STORE_NAME = "files";
 const PREVIEW_PREFIX = new URL("preview/", self.registration.scope).pathname;
-
-function previewKey(pathname) {
-  const path = decodeURIComponent(pathname.slice(PREVIEW_PREFIX.length));
-  // All previews share the versioned PsychoJS library cache.
-  const library = path.match(/^[^/]+\/(lib\/psychojs-[^/]+)$/);
-  if (library) return library[1];
-  return `previews/${path}`.split("/").filter((part) => part && part !== "." && part !== "..").join("/");
-}
 
 function mimeFor(key) {
   const ext = key.split(".").pop()?.toLowerCase();
@@ -39,55 +28,43 @@ function mimeFor(key) {
   }[ext] || "application/octet-stream";
 }
 
-function openDB() {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 1);
-    request.onupgradeneeded = () => {
-      if (!request.result.objectStoreNames.contains(STORE_NAME)) {
-        request.result.createObjectStore(STORE_NAME);
-      }
+self.addEventListener("install", event => event.waitUntil(self.skipWaiting()));
+self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
+
+self.addEventListener("message", event => {
+  if (event.data?.type === "pilot-client") event.ports[0].postMessage(event.source.id);
+});
+
+async function pilotResponse(pathname) {
+  const [id, ...parts] = pathname.slice(PREVIEW_PREFIX.length).split("/");
+  const missing = () => new Response("Preview file not found", { status: 404 });
+  const client = await self.clients.get(id.split("~")[0]);
+  if (!client) return missing();
+  let path;
+  try {
+    path = decodeURIComponent(parts.join("/"));
+  } catch {
+    return missing();
+  }
+  const { port1, port2 } = new MessageChannel();
+  const file = await new Promise(resolve => {
+    const timer = setTimeout(resolve, 5000);
+    port1.onmessage = event => {
+      clearTimeout(timer);
+      resolve(event.data);
     };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    client.postMessage({ type: "pilot-file", id, path }, [port2]);
+  });
+  port1.close();
+  if (!file) return missing();
+  return new Response(file, {
+    headers: { "Content-Type": mimeFor(path), "Cache-Control": "no-store" },
   });
 }
 
-async function readFile(key) {
-  const db = await openDB();
-  const tx = db.transaction(STORE_NAME, "readonly");
-  db.close();
-  const request = tx.objectStore(STORE_NAME).get(key);
-  return await new Promise((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
-
-self.addEventListener("install", (event) => {
-  event.waitUntil(self.skipWaiting());
-});
-
-self.addEventListener("activate", (event) => {
-  event.waitUntil(self.clients.claim());
-});
-
-self.addEventListener("fetch", (event) => {
+self.addEventListener("fetch", event => {
   const url = new URL(event.request.url);
-  if (url.origin !== self.location.origin || !url.pathname.startsWith(PREVIEW_PREFIX)) return;
-  event.respondWith((async () => {
-    const key = previewKey(url.pathname);
-    const content = await readFile(key);
-    if (content === undefined) {
-      return new Response(`Preview file not found: ${key}`, {
-        status: 404,
-        headers: { "Content-Type": "text/plain; charset=utf-8" },
-      });
-    }
-    return new Response(content, {
-      headers: {
-        "Content-Type": mimeFor(key),
-        "Cache-Control": "no-store",
-      },
-    });
-  })());
+  if (url.origin === self.location.origin && url.pathname.startsWith(PREVIEW_PREFIX)) {
+    event.respondWith(pilotResponse(url.pathname));
+  }
 });
