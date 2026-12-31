@@ -11,12 +11,12 @@
         /** @prop @type {String|undefined} Path to an icon for this page's tab */
         icon=undefined,
         /**
-         * @prop @type {String|undefined} Name of the action (e.g. copy, paste, save, etc.) this 
-         * item performs. Clicking runs the view's callback for this action (if any) as well as 
-         * `onclick`, and the keyboard shortcut of the same name (if any) is used as the 
-         * accelerator. If there's nothing to run (no `onclick`, and no callback or the callback is 
-         * disabled), it's passed to Electron as the item's role, so Electron's built-in actions 
-         * (cut, paste, zoomIn, etc.) can be used. Electron's built-in roles override any click 
+         * @prop @type {String|undefined} Name of the action (e.g. copy, paste, save, etc.) this
+         * item performs. Clicking runs the view's callback for this action (if any) as well as
+         * `onclick`, and the keyboard shortcut of the same name (if any) is used as the
+         * accelerator. If there's nothing to run (no `onclick`, and no callback or the callback is
+         * disabled), it's passed to Electron as the item's role, so Electron's built-in actions
+         * (cut, paste, zoomIn, etc.) can be used. Electron's built-in roles override any click
          * callback, so this is the only case where they're passed.
          */
         action=undefined,
@@ -76,8 +76,8 @@
     })
     // listen for calls from backend
     onMount(
-        () => electron.windows.listen(
-            `menu:${id}`, 
+        () => electron?.windows.listen(
+            `menu:${id}`,
             evt => {
                 // execute the callback for this item's action (unless disabled)
                 if (callback && !callback.disabled) {

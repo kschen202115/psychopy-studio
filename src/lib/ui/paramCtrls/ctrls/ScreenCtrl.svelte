@@ -16,7 +16,7 @@
 
     // get the number of screens on mount
     let numScreens = $state.raw()
-    python.liaison.send("app", {
+    python?.liaison.send("app", {
         command: "run",
         args: [
             "psychopy.hardware:DeviceManager.getScreenCount"
@@ -34,6 +34,7 @@
     {...attachments}
 />
 
+{#if python}
 <Button
     icon="/icons/btn-monitors.svg"
     tooltip={translate("Show screen numbers")}
@@ -45,3 +46,4 @@
     })}
     small
 />
+{/if}

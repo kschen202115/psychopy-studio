@@ -6,7 +6,7 @@ import path from "path-browserify";
 
 
 export var projectsLoaded = $state({
-    promise: git.loadProjects()
+    promise: git?.loadProjects() ?? Promise.resolve({})
 })
 
 

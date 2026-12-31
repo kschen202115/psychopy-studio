@@ -90,7 +90,7 @@
                     // mark shown
                     shown = true;
                     // focus parent window
-                    electron.windows.focus();
+                    electron?.windows.focus();
                 } else {
                     // mark closed
                     shown = false

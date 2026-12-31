@@ -1,4 +1,5 @@
 <script>
+    import { git } from "$lib/globals.svelte";
     import { validateSurvey } from "./validators.svelte.js";
     import SingleLineCtrl from "./SingleLineCtrl.svelte"
     import { Button } from "$lib/ui/button"
@@ -33,16 +34,15 @@
         {...attachments}
     />
 
-    <Button
-        icon="/icons/btn-find.svg"
-        tooltip={translate("Search your surveys on Pavlovia")}
-        onclick={(evt) => showSurveysDlg = true}
-        disabled={disabled || current.user === undefined}
+    {#if git}
+        <Button
+            icon="/icons/btn-find.svg"
+            tooltip={translate("Search your surveys on Pavlovia")}
+            onclick={(evt) => showSurveysDlg = true}
+            disabled={disabled || current.user === undefined}
+            small
+        />
 
-        small
-    />
-
-    
         {#await getSurveys(current.user)}
             {translate("Getting survey name...")}
         {:then surveys}
@@ -70,6 +70,7 @@
                 </div>
             {/each}
         {/await}
+    {/if}
 </div>
 
 
