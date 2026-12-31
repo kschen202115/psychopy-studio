@@ -167,7 +167,7 @@ if ( python ) {
             populate()
         }
     })
-} else if (location.pathname.endsWith("/builder/") || location.pathname.endsWith("/builder")) {
+} else if (/\/(builder|runner)\/?$/.test(location.pathname)) {
     // The browser has no desktop hardware or Python startup event.
     Promise.all(Object.keys(profiles).map(key => refresh(key))).catch(console.error)
 }

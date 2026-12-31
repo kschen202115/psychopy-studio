@@ -142,15 +142,13 @@
             ghost
             tight
         />
-        {#if electron}
-            <Button
-                icon="/icons/btn-runner.svg" 
-                tooltip={translate("Runner view")} 
-                action="showRunner"
-                ghost
-                tight
-            />
-        {/if}
+        <Button
+            icon="/icons/btn-runner.svg"
+            tooltip={translate("Runner view")}
+            action="showRunner"
+            ghost
+            tight
+        />
     </RibbonSection>
 </Ribbon>
 

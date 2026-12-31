@@ -167,12 +167,11 @@
             label={translate("Show Builder")}
             action="showBuilder"
         />
+        <MenuItem
+            label={translate("Show Runner")}
+            action="showRunner"
+        />
         {#if electron}
-            <MenuItem
-                label={translate("Show Runner")}
-                action="showRunner"
-            />
-
             <MenuSeparator />
             <MenuItem
                 label={translate("Show developer tools")}

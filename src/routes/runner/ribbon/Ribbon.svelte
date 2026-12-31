@@ -11,9 +11,9 @@
 
     let current = getContext("current");
 
-    let {
-        selection
-    } = $props()
+    let selected = $derived(current.runlist[current.selection])
+    let pilot = $derived(electron ? selected?.pilotMode : selected?.pilotMode ?? true)
+    let openInBuilder = $derived(!electron || selected?.file.ext === ".psyexp")
 
     let show = $state({
         menu: false,
@@ -62,37 +62,40 @@
 
     <RibbonSection label={translate("Selection")} icon="/icons/rbn-experiment.svg">
         <SwitchButton 
-            labels={["Pilot", "Run"]} 
-            tooltip={current.runlist[current.selection]?.pilotMode ? translate("Experiment will run in pilot mode") : translate("Experiment will run in run mode")}
+            labels={["Pilot", "Run"]}
+            action={electron ? undefined : "togglePiloting"}
+            tooltip={pilot ? translate("Experiment will run in pilot mode") : translate("Experiment will run in run mode")}
             bind:value={
-                () => !current.runlist[current.selection]?.pilotMode,
-                (value) => current.runlist[current.selection]?.setPilotMode(!value)
+                () => !pilot,
+                (value) => selected?.setPilotMode(!value)
             } 
             disabled={callbacks.togglePiloting.disabled}
         />
         <Button
-            icon="/icons/btn-send{current.runlist[current.selection]?.file.ext === ".psyexp" ? "builder" : "coder"}.svg" 
-            tooltip={current.runlist[current.selection]?.file.ext === ".psyexp" ? translate("Open selection in Builder") : translate("Open selection in Coder")}
+            icon="/icons/btn-send{openInBuilder ? "builder" : "coder"}.svg"
+            tooltip={openInBuilder ? translate("Open selection in Builder") : translate("Open selection in Coder")}
             action="openSelection"
             ghost
             tight
         />
     </RibbonSection>
 
-    {#if python?.ready}
+    {#if !electron || python?.ready}
         <RibbonSection label={translate("Run")} icon="/icons/btn-runpy.svg">
+            {#if python}
+                <Button
+                    icon="/icons/btn-{pilot ? "pilot" : "run"}py.svg"
+                    tooltip={pilot ? translate("Pilot experiment locally") : translate("Run experiment locally")}
+                    action="runPython"
+                    bind:awaiting={current.awaiting.runpy}
+                    cancel={callbacks.stopPython.fcn}
+                    ghost
+                    tight
+                />
+            {/if}
             <Button
-                icon="/icons/btn-{current.runlist[current.selection]?.pilotMode ? "pilot" : "run"}py.svg" 
-                tooltip={current.runlist[current.selection]?.pilotMode ? translate("Pilot experiment locally") : translate("Run experiment locally")}
-                action="runPython"
-                bind:awaiting={current.awaiting.runpy}
-                cancel={callbacks.stopPython.fcn}
-                ghost
-                tight
-            />
-            <Button
-                icon="/icons/btn-{current.runlist[current.selection]?.pilotMode ? "pilot" : "run"}js.svg" 
-                tooltip={current.runlist[current.selection]?.pilotMode ? translate("Pilot experiment in browser") : translate("Run experiment in browser")} 
+                icon="/icons/btn-{pilot ? "pilot" : "run"}js.svg"
+                tooltip={pilot ? translate("Pilot experiment in browser") : translate("Run experiment in browser")}
                 action="runJS"
                 bind:awaiting={current.awaiting.runjs}
                 ghost
@@ -101,12 +104,13 @@
         </RibbonSection>
     {/if}
 
-    <RibbonSection label={translate("Pavlovia")} icon="/icons/rbn-pavlovia.svg">
-        <div class=padded>
-            <UserCtrl />
-        </div>
-    </RibbonSection>
-
+    {#if electron}
+        <RibbonSection label={translate("Pavlovia")} icon="/icons/rbn-pavlovia.svg">
+            <div class=padded>
+                <UserCtrl />
+            </div>
+        </RibbonSection>
+    {/if}
     <RibbonGap></RibbonGap>
 
     <RibbonSection label={translate("Views")} icon="/icons/rbn-windows.svg">
@@ -124,16 +128,14 @@
             ghost
             tight
         />
-        {#if electron}
-            <Button
-                icon="/icons/btn-runner.svg" 
-                tooltip={translate("Runner view")} 
-                action="showRunner"
-                disabled
-                ghost
-                tight
-            />
-        {/if}
+        <Button
+            icon="/icons/btn-runner.svg"
+            tooltip={translate("Runner view")}
+            action="showRunner"
+            disabled
+            ghost
+            tight
+        />
     </RibbonSection>
 </Ribbon>
 

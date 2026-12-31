@@ -19,6 +19,8 @@
     import KeyboardAccessPrompt from '$lib/dialogs/keyboardAccess/KeyboardAccessPrompt.svelte';
     import { python } from "$lib/globals.svelte";
     import TipsDialog from '$lib/dialogs/tips/TipsDialog.svelte';
+    import { loadDemo } from "$web/demos.js";
+    import { receiveExperiments } from "$web/windows.js";
     import { translate } from "$lib/translation";
 
     // parse url params
@@ -51,6 +53,14 @@
 
             return () => listeners.forEach(unlisten => unlisten())
         })
+    } else {
+        if (params.has("demo")) {
+            loadDemo(current.experiment, params.get("demo")).catch(error => window.alert(error.message))
+        }
+        onMount(() => receiveExperiments("runner", (file, resources) => {
+            if (current.experiment.history.past.length) return
+            callbacks.openFile.fcn(file, resources).catch(error => window.alert(error.message))
+        }))
     }
 
 

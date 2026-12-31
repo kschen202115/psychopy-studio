@@ -5,6 +5,8 @@ import path from "path-browserify";
 import { newWindow, openIn, showDevTools, focusNextPanel, showBuilder, showCoder, showRunner } from "$lib/utils/views.svelte"
 import { browseFileOpen, browseFileSave, parsePath } from "$lib/utils/files.js";
 import { Experiment, Routine, StandaloneRoutine, Component, HasParams } from "$lib/experiment"
+import { sendExperiment } from "$web/windows.js";
+import { captureResources, restoreResources } from "$web/resources.js";
 import { electron as web } from "$web/preload.js";
 import { prefs } from "$lib/preferences.svelte";
 import { translate } from "$lib/translation";
@@ -43,7 +45,7 @@ export async function file_open() {
     await openFile(file)
 }
 
-async function openFile(file) {
+async function openFile(file, resources) {
     // construct an Experiment object from the file
     if (electron) {
         await current.experiment.fromFile(file)
@@ -52,7 +54,7 @@ async function openFile(file) {
         const next = new Experiment()
         await next.fromFile(file)
         current.experiment = next
-        web.files.resetResources()
+        restoreResources(resources)
     }
     // choose current routine
     current.tab = current.experiment.routines[0]?.id
@@ -89,7 +91,7 @@ export async function file_save(saveAs=false) {
         if (saveAs || !file.file) {
             file = await browseFileSave(
                 [{ description: translate("PsychoPy Experiments"), accept: { "application/xml": [".psyexp"] } }],
-                exp.file.file || "untitled.psyexp"
+                exp.file.file || exp.file.name || "untitled.psyexp"
             )
             if (!file) return
         }
@@ -256,7 +258,19 @@ export async function togglePiloting() {
 
 
 async function sendToRunner() {
-    await openIn(current.experiment.file.file, "runner")
+    const experiment = current.experiment
+    if (electron) return openIn(experiment.file.file, "runner")
+    let file = { ...experiment.file }
+    if (!window.showSaveFilePicker) {
+        const xml = new XMLSerializer().serializeToString(experiment.toXML())
+        file.snapshotId = experiment.settings.id
+        file.handle = new File([xml], file.name, { type: "application/xml" })
+    } else if (!file.handle?.createWritable || experiment.history.past.length) {
+        if (!await file_save(!file.handle?.createWritable)) return
+        if (current.experiment !== experiment || experiment.history.past.length) return
+        file = { ...experiment.file }
+    }
+    return sendExperiment("runner", file, captureResources())
 }
 
 async function compileScript(target, focus=true) {
@@ -383,7 +397,8 @@ export default {
     ),
     sendToRunner: new Callback(
         sendToRunner,
-        () => !electron || !current.experiment.valid || !current.experiment.file.file,
+        () => !current.experiment.valid || (electron ? !current.experiment.file.file :
+            saving || !current.experiment.settings || current.experiment.loading),
         "sendToRunner"
     ),
     compilePython: new Callback(

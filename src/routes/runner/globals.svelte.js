@@ -1,5 +1,7 @@
 export let current = $state({
     user: undefined,
+    busy: false,
+    relink: undefined,
     selection: undefined,
     runlist: [],
     file: undefined,

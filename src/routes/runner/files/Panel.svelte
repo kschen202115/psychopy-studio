@@ -1,5 +1,6 @@
 <script>
     import { RadioButton, Button } from "$lib/ui/button"
+    import { electron } from "$lib/globals.svelte";
     import { Experiment } from "$lib/experiment";
     import { Icon } from "$lib/ui/icon";
     import { getContext } from "svelte";
@@ -14,7 +15,7 @@
         {#each Object.entries(current.runlist) as [i, item]}
             <div class=item>
                 <Icon 
-                    src="/icons/btn-{item.pilotMode ? "pilot" : "run"}py.svg"
+                    src="/icons/btn-{item.pilotMode ? "pilot" : "run"}{electron ? "py" : "js"}.svg"
                 />
                 <RadioButton 
                     bind:selection={current.selection}
@@ -28,7 +29,11 @@
                 <Button
                     icon="/icons/btn-delete.svg"
                     tooltip={translate("Remove item")}
-                    onclick={evt => delete current.runlist[parseInt(i)]}
+                    disabled={current.busy}
+                    onclick={() => {
+                        if (electron) delete current.runlist[parseInt(i)]
+                        else callbacks.removeFile.fcn(Number(i))
+                    }}
                     small
                 />
             </div>
@@ -38,6 +43,7 @@
         <Button 
             label={translate("Add file")}
             icon="/icons/btn-add.svg"
+            disabled={current.busy}
             onclick={evt => callbacks.open.fcn(false)}
             horizontal
         />

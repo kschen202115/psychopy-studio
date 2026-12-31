@@ -1,7 +1,7 @@
 import { SvelteMap } from "svelte/reactivity";
 import { getFile, pickFolder } from "./files.js";
 
-// File handles stay in the current Builder tab. Only relative names go in XML.
+// Handles belong to the active experiment in Builder or Runner. Only relative names go in XML.
 const resources = new SvelteMap();
 const picked = new Map();
 let directory;
@@ -10,6 +10,19 @@ export function resetResources() {
     directory = undefined;
     resources.clear();
     picked.clear();
+}
+
+// Each Runner entry has its own directory and individually picked files.
+export function captureResources() {
+    return { directory, resources: new Map(resources), picked: new Map(picked) };
+}
+
+export function restoreResources(snapshot) {
+    resetResources();
+    if (!snapshot) return;
+    directory = snapshot.directory;
+    for (const [path, handle] of snapshot.resources) resources.set(path, handle);
+    for (const [path, handle] of snapshot.picked) picked.set(path, handle);
 }
 
 export function experimentFolder() {

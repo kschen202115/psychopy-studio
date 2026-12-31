@@ -614,6 +614,9 @@ export class Experiment {
         // set basic attributes
         if (node.filename) {
             this.file = file?.file === node.filename ? file : parsePath(node.filename)
+        } else if (!electron && file && !file.file) {
+            // An unsaved browser demo already has a suggested filename.
+            this.file = file
         }
         this.version = node.version;
         // copy settings (use defaults if snapshot has no settings)

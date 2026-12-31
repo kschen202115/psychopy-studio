@@ -1,4 +1,5 @@
 import { electron, panels } from "$lib/globals.svelte";
+import { openStudioView } from "$web/windows.js"
 import { resolve } from "$app/paths"
 
 
@@ -11,6 +12,7 @@ export function newWindow(target) {
     if (electron) {
         return electron.windows.new(target);
     } else {
+        if (target === "runner") return openStudioView(target)
         return window.open(resolve(`/${target}`))
     }
 }
@@ -46,7 +48,7 @@ export async function openIn(file, target, focus=true) {
  * Show the first of a particular window, or open one if none are open
  */
 export async function showWindow(target, focus=true) {
-    if (!electron && target !== "runner") {
+    if (!electron) {
         return newWindow(target)
     }
     if (electron) {

@@ -1,3 +1,4 @@
+import { browserCallbacks } from "./browser.js";
 import path from "path-browserify";
 import { browseFileOpen, browseFileSave, parsePath } from "$lib/utils/files.js";
 import { showDevTools, focusNextPanel, openIn, showBuilder, showCoder, showRunner } from "$lib/utils/views.svelte"
@@ -258,5 +259,6 @@ export default {
     gotoDocumentation: new Callback(gotoDocumentation),
     gotoForum: new Callback(gotoForum),
     showRunner: new Callback(showRunner),
-    openConfiguration: new Callback(openConfiguration)
+    openConfiguration: new Callback(openConfiguration),
+    ...(!electron && browserCallbacks())
 }

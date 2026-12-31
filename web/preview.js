@@ -43,12 +43,13 @@ export async function preview(experiment, folder) {
     }
     // Open after native pickers, before awaiting compilation and network I/O.
     const file = experiment.file;
+    const pilot = experiment.pilotMode;
     const root = new URL(`${base}/`, document.baseURI);
     const tab = window.open("about:blank", "_blank");
-    if (!tab) throw new Error("Allow pop-ups and click Pilot in browser again.");
+    if (!tab) throw new Error("Allow pop-ups and try running the experiment again.");
     tab.opener = null;
     tab.document.title = file.name;
-    tab.document.body.textContent = "Preparing experiment preview…";
+    tab.document.body.textContent = "Preparing experiment…";
     try {
         const client = await connectWorker(root);
         const id = `${client}~${crypto.randomUUID()}`;
@@ -56,13 +57,16 @@ export async function preview(experiment, folder) {
         const files = await preparePilotFiles(folder, file.stem, result, tab);
         if (!files || tab.closed) return tab.close();
         pilots.set(id, files);
-        tab.location.replace(new URL(`preview/${id}/index.html?__pilotToken=local`, root));
+        const url = new URL(`preview/${id}/index.html`, root);
+        if (pilot) url.searchParams.set("__pilotToken", "local");
+        tab.location.replace(url);
         const timer = setInterval(() => {
             if (tab.closed) {
                 clearInterval(timer);
                 pilots.delete(id);
             }
         }, 1000);
+        return true;
     } catch (error) {
         tab.close();
         throw error;

@@ -14,7 +14,7 @@
     import { translate } from "$lib/translation";
 
     let current = getContext("current");
-    let localPreview = $derived(!electron || current.experiment.pilotMode);
+    let pilotMode = $derived(current.experiment.pilotMode);
 
     let show = $state({
         findDlg: false,
@@ -163,7 +163,7 @@
             value={!current.experiment.pilotMode}
         />  
         
-        {#if python?.ready}
+        {#if !electron || python?.ready}
             <Button
                 icon="/icons/btn-send{current.experiment.pilotMode ? "pilot" : "run"}.svg" 
                 tooltip={translate("Send experiment to runner")} 
@@ -207,8 +207,8 @@
                 tight
             />
             <Button
-                icon="/icons/btn-{localPreview ? "pilot" : "run"}js.svg"
-                tooltip={localPreview ? translate("Pilot experiment in browser") : translate("Run experiment in browser")}
+                icon="/icons/btn-{pilotMode ? "pilot" : "run"}js.svg"
+                tooltip={pilotMode ? translate("Pilot experiment in browser") : translate("Run experiment in browser")}
                 action="runJS"
                 bind:awaiting={awaiting.runjs}
                 ghost
@@ -262,15 +262,13 @@
             ghost
             tight
         />
-        {#if electron}
-            <Button
-                icon="/icons/btn-runner.svg" 
-                tooltip={translate("Runner view")} 
-                action="showRunner"
-                ghost
-                tight
-            />
-        {/if}
+        <Button
+            icon="/icons/btn-runner.svg"
+            tooltip={translate("Runner view")}
+            action="showRunner"
+            ghost
+            tight
+        />
     </RibbonSection>
 </Ribbon>
 

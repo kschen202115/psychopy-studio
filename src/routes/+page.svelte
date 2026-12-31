@@ -1,7 +1,6 @@
 <script>
-    import { electron, python } from "$lib/globals.svelte";
+    import { electron } from "$lib/globals.svelte";
     import { newWindow } from "$lib/utils/views.svelte";
-    import { Button } from "$lib/ui/button";
     import { Icon } from "$lib/ui/icon";
     import { asset } from "$app/paths";
     import Theme from "$lib/utils/Theme.svelte";
@@ -37,20 +36,18 @@
             />
             <p>{translate("Write and edit code directly in a variety of languages.")}</p>
         </button>
-        {#if electron}
-            <button 
-                class=view
-                aria-label={translate("Runner")}
-                onclick={evt => newWindow("runner")}
-            >
-                <h3>{translate("Runner")}</h3>
-                <Icon 
-                    src="/icons/btn-runner.svg"
-                    size="10rem";
-                />
-                <p>{translate("Coordinate running experiments and scripts and view any output.")}</p>
-            </button>
-        {/if}
+        <button
+            class=view
+            aria-label={translate("Runner")}
+            onclick={evt => newWindow("runner")}
+        >
+            <h3>{translate("Runner")}</h3>
+            <Icon
+                src="/icons/btn-runner.svg"
+                size="10rem";
+            />
+            <p>{electron ? translate("Coordinate running experiments and scripts and view any output.") : translate("Organize experiments and run them in the browser.")}</p>
+        </button>
     </nav>
 
     <!-- this will setup themeing -->

@@ -8,6 +8,7 @@
     import Theme from "$lib/utils/Theme.svelte";
     import { AlertsOutput } from "$lib/python/alerts";
     import { Button } from "$lib/ui/button";
+    import RelinkExperiments from "./files/RelinkExperiments.svelte";
     import FilesPanel from "./files/Panel.svelte";
     import { current } from "./globals.svelte";
     import { setContext, onMount } from "svelte";
@@ -21,16 +22,22 @@
     import callbacks from "./callbacks.svelte";
     import TipsDialog from '$lib/dialogs/tips/TipsDialog.svelte';
     import KeyboardAccessPrompt from '$lib/dialogs/keyboardAccess/KeyboardAccessPrompt.svelte';
+    import { receiveExperiments } from "$web/windows.js";
     import { translate } from "$lib/translation";
     
 
     setContext("current", current)
     setContext("callbacks", callbacks)
 
+    let log = $state.raw()
+    $effect(() => {
+        if (log && current.output.stdout) log.scrollTop = log.scrollHeight
+    })
+
     // parse url params
     let params = new URLSearchParams(location.search)
     // if given a file to open, open it
-    if (params.get("fileOpen")) {
+    if (electron && params.get("fileOpen")) {
         params.get("fileOpen").split(",").forEach(
             item => callbacks.addFile.fcn(item)
         )
@@ -50,6 +57,7 @@
     }
 
     onMount(() => {
+        if (!electron) return receiveExperiments("builder", callbacks.addFile.fcn)
         let unlisteners = [
             // setup listeners for stdout
             python.output.stdout.listen(
@@ -126,72 +134,87 @@
             <Panel
                 title={translate("Output")}
             >
-                <Notebook>
-                    <NotebookPage
-                        label={translate("Alerts")}
-                        initial
-                        bind:selected={
-                            () => current.tab === "alerts",
-                            (val) => {
-                                if (val) {
-                                    current.tab = "alerts"
+                {#if !electron}
+                    <div class="browser-output">
+                        <pre bind:this={log} role="log">{current.output.stdout || translate("Add a .psyexp file or send an experiment from Builder.")}</pre>
+                        <Button
+                            icon="/icons/btn-clear.svg"
+                            onclick={() => current.output.stdout = ""}
+                            tooltip={translate("Clear output")}
+                            small
+                        />
+                    </div>
+                {:else}
+                    <Notebook>
+                        <NotebookPage
+                            label={translate("Alerts")}
+                            initial
+                            bind:selected={
+                                () => current.tab === "alerts",
+                                (val) => {
+                                    if (val) {
+                                        current.tab = "alerts"
+                                    }
                                 }
                             }
-                        }
-                    >
-                        <AlertsOutput
-                            bind:alerts={current.output.alerts}
-                            subscribe
                         >
-                            {#snippet ctrls()}
-                                <Button
-                                    icon="/icons/btn-clear.svg"
-                                    onclick={evt => current.output.alerts.length = 0}
-                                    tooltip={translate("Clear alerts")}
-                                    small
-                                />
-                            {/snippet}
-                        </AlertsOutput>
-                    </NotebookPage>
-                    <NotebookPage
-                        label={translate("Stdout")}
-                        bind:selected={
-                            () => current.tab === "stdout",
-                            (val) => {
-                                if (val) {
-                                    current.tab = "stdout"
+                            <AlertsOutput
+                                bind:alerts={current.output.alerts}
+                                subscribe
+                            >
+                                {#snippet ctrls()}
+                                    <Button
+                                        icon="/icons/btn-clear.svg"
+                                        onclick={evt => current.output.alerts.length = 0}
+                                        tooltip={translate("Clear alerts")}
+                                        small
+                                    />
+                                {/snippet}
+                            </AlertsOutput>
+                        </NotebookPage>
+                        <NotebookPage
+                            label={translate("Stdout")}
+                            bind:selected={
+                                () => current.tab === "stdout",
+                                (val) => {
+                                    if (val) {
+                                        current.tab = "stdout"
+                                    }
                                 }
                             }
-                        }
-                    >
-                        <StdoutOutput />
-                    </NotebookPage>
-                    <NotebookPage
-                        label={translate("Pavlovia")}
-                        bind:selected={
-                            () => current.tab === "pavlovia",
-                            (val) => {
-                                if (val) {
-                                    current.tab = "pavlovia"
+                        >
+                            <StdoutOutput />
+                        </NotebookPage>
+                        <NotebookPage
+                            label={translate("Pavlovia")}
+                            bind:selected={
+                                () => current.tab === "pavlovia",
+                                (val) => {
+                                    if (val) {
+                                        current.tab = "pavlovia"
+                                    }
                                 }
                             }
-                        }
-                    >
-                        <PavloviaOutput />
-                    </NotebookPage>
-                </Notebook>
+                        >
+                            <PavloviaOutput />
+                        </NotebookPage>
+                    </Notebook>
+                {/if}
             </Panel>
         </Pane>
     </PaneGroup>
 
+    {#if current.relink}
+        <RelinkExperiments request={current.relink} />
+    {/if}
     <TipsDialog 
         categories={["general", "runner", "silly"]}
         bind:shown={current.tip.shown}
     />
     <!-- this will prompt to user to give keyboard permission, if needed -->
-    <KeyboardAccessPrompt 
-        experiment={current.runlist[current.selection]}
-    />
+    {#if electron}
+        <KeyboardAccessPrompt experiment={current.runlist[current.selection]} />
+    {/if}
     <!-- this will setup themeing -->
     <Theme />
     <!-- this will setup keyboard shortcuts -->
@@ -199,10 +222,33 @@
         {callbacks}
     />
     <!-- this will setup a Python instance -->
-    <SetupPython />
-    <!-- this will handle opening Pavlovia projects from a URI -->
-    <DeepLink 
-        project={params.get("projectOpen")}
-        shown={params.get("projectOpen")}
-    />
+    {#if electron}
+        <SetupPython />
+        <!-- this will handle opening Pavlovia projects from a URI -->
+        <DeepLink
+            project={params.get("projectOpen")}
+            shown={params.get("projectOpen")}
+        />
+    {/if}
 </Frame>
+
+<style>
+    .browser-output {
+        display: flex;
+        align-items: start;
+        gap: .5rem;
+        height: 100%;
+        padding: .5rem;
+        box-sizing: border-box;
+    }
+    pre {
+        flex: 1;
+        max-height: 100%;
+        overflow: auto;
+        margin: 0;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        font: 1rem/1.6 var(--mono);
+        user-select: text;
+    }
+</style>

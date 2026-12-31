@@ -9,6 +9,7 @@
     import { status } from "$lib/python";
     import { DeviceManagerDialog } from "$lib/dialogs/deviceManager/index.js";
     import { PluginManagerDlg, PsychoPyBranchDlg } from "$lib/dialogs/environmentManager";
+    import { demos, openDemo } from "$web/demos.js";
     import { BrowseDemosDlg } from "$lib/pavlovia/demos";
     import { SearchProjectsDlg } from "$lib/pavlovia/search";
     import { projectsLoaded, openProject } from "$lib/pavlovia/utils.svelte";
@@ -183,12 +184,11 @@
             label={translate("Show Coder")}
             action="showCoder"
         />
+        <MenuItem
+            label={translate("Show Runner")}
+            action="showRunner"
+        />
         {#if electron}
-            <MenuItem
-                label={translate("Show Runner")}
-                action="showRunner"
-            />
-
             <MenuSeparator />
             <MenuItem
                 label={translate("Show developer tools")}
@@ -232,19 +232,17 @@
     </SubMenu>
 
     <SubMenu label={translate("Run")} icon="/icons/btn-runpy.svg">
-        {#if electron}
-            <MenuItem 
-                label={translate("Toggle pilot mode")}
-                action="togglePiloting"
-            />
-            <MenuItem 
-                label={translate("Send to Runner")}
-                icon="/icons/btn-send{current.experiment.pilotMode ? "pilot" : "run"}.svg" 
-                action="sendToRunner"
-            />
+        <MenuItem
+            label={translate("Toggle pilot mode")}
+            action="togglePiloting"
+        />
+        <MenuItem
+            label={translate("Send to Runner")}
+            icon="/icons/btn-send{current.experiment.pilotMode ? "pilot" : "run"}.svg"
+            action="sendToRunner"
+        />
 
-            <MenuSeparator />
-        {/if}
+        <MenuSeparator />
 
         <MenuItem
             label={translate("Compile Python")}
@@ -267,8 +265,8 @@
             action="compileJS"
         />
         <MenuItem
-            label={!electron || current.experiment.pilotMode ? translate("Pilot in browser") : translate("Run in browser")}
-            icon="/icons/btn-{!electron || current.experiment.pilotMode ? "pilot" : "run"}js.svg"
+            label={current.experiment.pilotMode ? translate("Pilot in browser") : translate("Run in browser")}
+            icon="/icons/btn-{current.experiment.pilotMode ? "pilot" : "run"}js.svg"
             action="runJS"
         />
     </SubMenu>
@@ -317,6 +315,12 @@
                     onclick={evt => show.browseDemosDlg = true}
                 />
             {/await}
+        </SubMenu>
+    {:else if !electron}
+        <SubMenu label={translate("Demos")} icon="/icons/btn-demos.svg">
+            {#each demos as demo}
+                <MenuItem label={translate(demo.label)} onclick={() => openDemo(demo)} />
+            {/each}
         </SubMenu>
     {/if}
 
