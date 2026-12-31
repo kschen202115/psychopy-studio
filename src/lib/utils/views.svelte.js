@@ -46,6 +46,9 @@ export async function openIn(file, target, focus=true) {
  * Show the first of a particular window, or open one if none are open
  */
 export async function showWindow(target, focus=true) {
+    if (!electron && target !== "runner") {
+        return newWindow(target)
+    }
     if (electron) {
         // get windows matching target
         let windows = await electron.windows.get(target);

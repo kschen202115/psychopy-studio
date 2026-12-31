@@ -1,3 +1,4 @@
+import { electron as web } from "$web/preload.js";
 import path from "path-browserify";
 import { electron } from "$lib/globals.svelte"
 import { Mime } from 'mime/lite';
@@ -157,24 +158,9 @@ export async function browseFileOpen(
             file => parsePath(file)
         )
     } else {
-        // get file handle from system dialog
-        let handles = await window.showOpenFilePicker({
-            types: filters,
-            multiple: selectMultiple
-        }).catch(err => undefined);
-        // abort if no file
-        if (handles === undefined) {
-            return
-        }
-        // get file blob from handle
-        output = []
-        for (let handle of handles) {
-            let file = await handle.getFile();
-            // parse file
-            output = parsePath(file.name)
-            // add handle
-            output.handle = file;
-        }
+        const handles = await web.files.openDialog({ types: filters, multiple: selectMultiple })
+        if (!handles.length) return
+        output = handles.map(handle => ({ ...parsePath(handle.name), handle }))
     }
 
     // reduce to a single file if multiselect not enabled
@@ -205,22 +191,12 @@ export async function browseFileSave(
         // parse path
         output = parsePath(file)
     } else {
-        // open a file picker
-        let handle = await window.showSaveFilePicker({
+        const handle = await web.files.saveDialog({
             types: filters,
-            defaultPath: parsePath(defaultFile).parent,
             suggestedName: parsePath(defaultFile).name
-        });
-        // abort if no file
-        if (handle === undefined) {
-            return
-        }
-        // get file blob from handle
-        let file = await handle[0].getFile()[0];
-        // parse path
-        output = parsePath(file);
-        // append handle
-        output.handle = handle[0];
+        })
+        if (!handle) return
+        output = { ...parsePath(handle.name), handle }
     }
 
     return output
@@ -236,7 +212,7 @@ export async function readFile(file) {
     if (electron) {
          return await electron.files.load(file.file)
     } else {
-        return await file.handle.text()
+        return await web.files.load(file)
     }
 }
 
@@ -248,16 +224,8 @@ export async function writeFile(file, content) {
     }
     // write content to file
     if (electron) {
-        electron.files.save(
-            file.file, 
-            content
-        )
+        await electron.files.save(file.file, content)
     } else {
-        // get file writable from handle
-        let writable = await file.handle.createWritable();
-        // write to file
-        writable.seek(0);
-        writable.write(content);
-        writable.close();
+        await web.files.save(file, content)
     }
 }
