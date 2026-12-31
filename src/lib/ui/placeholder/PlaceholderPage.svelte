@@ -1,4 +1,6 @@
 <script>
+    import { asset } from "$app/paths";
+
     let {
         content,
         ...props
@@ -10,7 +12,7 @@
     {...props}
 >
     <svg class=placeholder-bg>
-        <use href={"/branding/emblem-line.svg"} />
+        <use href={asset("/branding/emblem-line.svg")} />
     </svg>
     {#if typeof content === "function"}
         {@render content?.()}

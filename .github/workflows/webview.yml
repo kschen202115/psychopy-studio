@@ -24,7 +24,7 @@ jobs:
         env:
           BASE_PATH: '/${{ github.event.repository.name }}'
         run: |
-          npm run svelte:build
+          npm run web:build
       - name: Upload Artifacts
         uses: actions/upload-pages-artifact@v3
         with:
