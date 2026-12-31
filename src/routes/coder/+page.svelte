@@ -17,6 +17,7 @@
     import { fontsReady } from "$lib/utils/fonts.js";
     import SetupPython from "$lib/python/SetupPython.svelte";
     import TipsDialog from '$lib/dialogs/tips/TipsDialog.svelte';
+    import { receiveExperiments } from "$web/windows.js";
     import { translate } from "$lib/translation";
     
 
@@ -44,6 +45,10 @@
 
             return unlisten
         })
+    } else {
+        onMount(() => receiveExperiments("builder", file => {
+            current.openFile(file).catch(error => window.alert(error.message))
+        }))
     }
 
     // keep app state up to date with open files

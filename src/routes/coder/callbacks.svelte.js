@@ -1,3 +1,4 @@
+import { showFiles } from "$web/workspace.svelte.js";
 import { electron, python } from '$lib/globals.svelte.js';
 import { browseFileOpen, browseFileSave } from "$lib/utils/files.js";
 import { openIn, showDevTools, focusNextPanel, showBuilder, showCoder, showRunner } from "$lib/utils/views.svelte"
@@ -30,6 +31,7 @@ async function fileOpen() {
         [
             { description: translate("Python Scripts"), accept: {"text/x-python-code": [".py"]} },
             { description: translate("JavaScript Scripts"), accept: {"text/javascript": [".js"]} },
+            ...(!electron ? [{ description: translate("Text files"), accept: { "text/plain": [".md", ".txt", ".html", ".css", ".tsv"] } }] : []),
             { description: translate("Data Files"), accept: {"text/csv": [".csv"], "application/json": [".json"]}},
         ],
         current.pages[current.tab]?.file?.parent
@@ -43,6 +45,7 @@ async function fileOpen() {
 }
 
 async function folderOpen() {
+    if (!electron) return showFiles(undefined, true)
     // get folder path from electron dialog
     let folder = await electron.files.openDialog({
         properties: ["openDirectory"],
@@ -80,9 +83,10 @@ async function fileSaveAs() {
         [
             { description: translate("Python Scripts"), accept: {"text/x-python-code": [".py"]} },
             { description: translate("JavaScript Scripts"), accept: {"text/javascript": [".js"]} },
+            ...(!electron ? [{ description: translate("Text files"), accept: { "text/plain": [".md", ".txt", ".html", ".css", ".tsv"] } }] : []),
             { description: translate("Data Files"), accept: {"text/csv": [".csv"], "application/json": [".json"]}},
         ],
-        script.file?.file || script.file?.name || "untitled.py"
+        (electron && script.file?.file) || script.file?.name || "untitled.py"
     )
     // abort if no file
     if (file === undefined) {
@@ -183,7 +187,7 @@ export default {
     save: new Callback(
         fileSave,
         () => Object.values(current.pages).length === 0 ||
-            (!current.pages[current.tab]?.canUndo && current.pages[current.tab]?.file?.file),
+            (!(electron ? current.pages[current.tab]?.canUndo : current.pages[current.tab]?.modified) && current.pages[current.tab]?.file?.file),
         "save"
     ),
     saveAs: new Callback(

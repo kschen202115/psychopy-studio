@@ -4,6 +4,7 @@
     import { CodeEditor } from "$lib/ui/code";
     import { prefs } from "$lib/preferences.svelte";
     import { Script } from "$lib/experiment";
+    import { electron } from "$lib/globals.svelte";
     import { translate } from "$lib/translation";
 
     var media = $state({
@@ -26,7 +27,11 @@
             label={page.file.name}
             data-file={page.file.file}
             initial={parseInt(i)===0}
-            close={(evt) => current.pages.splice(i, 1)}
+            highlight={!electron && page.modified}
+            close={() => {
+                if (!electron && page.modified && !confirm(translate("Discard unsaved changes to {}?").replace("{}", page.file.name))) return false
+                current.pages.splice(i, 1)
+            }}
             bind:selected={
                 () => current.tab === parseInt(i),
                 (val) => {

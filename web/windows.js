@@ -52,10 +52,10 @@ export function sendExperiment(view, file, resources) {
 }
 
 export function receiveExperiments(from, receive) {
-    if (from === "builder") window.name = `studio:${viewPath("runner")}`;
+    if (isView(window, "runner")) window.name = `studio:${viewPath("runner")}`;
     function connect(event) {
         if (event.origin !== location.origin || event.data?.type !== "studio-open" ||
-            !isView(event.source, from)) return;
+            ![from].flat().some(view => isView(event.source, view))) return;
         const { port1, port2 } = new MessageChannel();
         port1.onmessage = ({ data }) => {
             port1.close();

@@ -39,6 +39,9 @@
             ghost
             tight
         />
+        {#if !electron}
+            <Button icon="/icons/rbn-file.svg" tooltip={translate("Open folder...")} action="folderOpen" ghost tight />
+        {/if}
         <Button
             icon="/icons/btn-save.svg" 
             tooltip={translate("Save file")} 

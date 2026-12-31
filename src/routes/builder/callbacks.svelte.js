@@ -5,6 +5,7 @@ import path from "path-browserify";
 import { newWindow, openIn, showDevTools, focusNextPanel, showBuilder, showCoder, showRunner } from "$lib/utils/views.svelte"
 import { browseFileOpen, browseFileSave, parsePath } from "$lib/utils/files.js";
 import { Experiment, Routine, StandaloneRoutine, Component, HasParams } from "$lib/experiment"
+import { showFiles, showReadme as webReadme } from "$web/workspace.svelte.js";
 import { sendExperiment } from "$web/windows.js";
 import { captureResources, restoreResources } from "$web/resources.js";
 import { electron as web } from "$web/preload.js";
@@ -151,6 +152,7 @@ async function findReadme() {
 }
 
 async function showReadme() {
+    if (!electron) return webReadme(current.experiment.file.handle)
     // find readme file
     let readme = await findReadme()
     // if there is one, load it
@@ -430,6 +432,7 @@ export default {
     showCoder: new Callback(showCoder),
     showRunner: new Callback(showRunner),
     showReadme: new Callback(showReadme),
+    browseFiles: new Callback(() => showFiles(current.experiment.file.handle)),
     resetPrefs: new Callback(resetPrefs),
     openUserFolder: new Callback(openUserFolder),
     restartPython: new Callback(restartPython),

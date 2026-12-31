@@ -1,4 +1,5 @@
 <script>
+    import StudioDialogs from "$web/StudioDialogs.svelte";
     import { electron } from "$lib/globals.svelte";
 
     let {
@@ -36,6 +37,7 @@
     role="region"
     {...props}
 >
+    {#if !electron}<StudioDialogs />{/if}
     {#if hover.show}
         <div class=hover-indicator bind:this={hover.indicator}></div>
     {/if}

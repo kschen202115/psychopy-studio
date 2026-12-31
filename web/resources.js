@@ -1,26 +1,29 @@
 import { SvelteMap } from "svelte/reactivity";
-import { getFile, pickFolder } from "./files.js";
+import { collectFolder, getFile, pickFolder } from "./files.js";
 
 // Handles belong to the active experiment in Builder or Runner. Only relative names go in XML.
 const resources = new SvelteMap();
 const picked = new Map();
 let directory;
+let fallbackEntries;
 
 export function resetResources() {
     directory = undefined;
+    fallbackEntries = undefined;
     resources.clear();
     picked.clear();
 }
 
 // Each Runner entry has its own directory and individually picked files.
 export function captureResources() {
-    return { directory, resources: new Map(resources), picked: new Map(picked) };
+    return { directory, fallbackEntries, resources: new Map(resources), picked: new Map(picked) };
 }
 
 export function restoreResources(snapshot) {
     resetResources();
     if (!snapshot) return;
     directory = snapshot.directory;
+    fallbackEntries = snapshot.fallbackEntries;
     for (const [path, handle] of snapshot.resources) resources.set(path, handle);
     for (const [path, handle] of snapshot.picked) picked.set(path, handle);
 }
@@ -40,8 +43,12 @@ export async function rememberResource(file) {
 export async function selectResourceFolder(options) {
     const selected = await pickFolder(options);
     if (!selected) return;
-    const { folder, entries } = selected;
+    return useResourceFolder(selected);
+}
+
+function useResourceFolder({ folder, entries }) {
     directory = folder;
+    fallbackEntries = folder ? undefined : entries;
     resources.clear();
     for (const [path, handle] of entries) {
         if (path.split("/").some(part => part.startsWith("."))) continue;
@@ -51,6 +58,22 @@ export async function selectResourceFolder(options) {
     // Files picked individually before the first pilot may live outside the project.
     for (const [path, handle] of picked) resources.set(path, handle);
     return folder;
+}
+
+// Listing files never adds scripts or experiment XML to the compiler manifest.
+// Refresh the directory on demand so newly exported files are visible.
+export async function projectFiles(file, choose = false) {
+    const startIn = file?.kind === "file" ? file : undefined;
+    if (!choose && directory && (!startIn || (await directory.resolve(startIn))?.length === 1)) {
+        const entries = new Map();
+        await collectFolder(directory, entries);
+        useResourceFolder({ folder: directory, entries });
+        return { folder: directory, entries };
+    }
+    if (!choose && fallbackEntries) return { entries: fallbackEntries };
+    const selected = await pickFolder({ mode: "read", startIn });
+    if (selected) useResourceFolder(selected);
+    return selected;
 }
 
 export async function requestExperimentFolder(file) {

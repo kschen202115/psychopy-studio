@@ -39,7 +39,7 @@ async function load(file) {
     return (await getFile(file.handle)).text();
 }
 
-function download(name, content) {
+export function download(name, content) {
     const link = document.createElement("a");
     link.href = URL.createObjectURL(new Blob([content], { type: "text/plain;charset=utf-8" }));
     link.download = name;
@@ -66,7 +66,7 @@ export const files = { openDialog, saveDialog, load, save };
 
 // A file picker never grants access to siblings of a .psyexp. Ask for the
 // resource folder explicitly and keep nested paths relative to that folder.
-async function collectFolder(folder, entries, prefix = "") {
+export async function collectFolder(folder, entries, prefix = "") {
     for await (const handle of folder.values()) {
         if (handle.name.startsWith(".")) continue;
         const name = prefix + handle.name;

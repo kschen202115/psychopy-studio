@@ -2,6 +2,7 @@ import { Experiment } from "$lib/experiment";
 import { browseFileOpen, browseFileSave, readFile, writeFile } from "$lib/utils/files.js";
 import { Callback } from "$lib/utils/shortcuts";
 import { captureResources, restoreResources, requestExperimentFolder, resetResources } from "$web/resources.js";
+import { shareArchive } from "$web/archive.svelte.js";
 import { sendExperiment } from "$web/windows.js";
 import { current } from "./globals.svelte.js";
 
@@ -51,18 +52,22 @@ async function addFile(file, snapshot) {
             if (!snapshot?.directory && !snapshot?.resources.size && resources.has(existing)) {
                 resources.set(item, resources.get(existing));
             }
+            shareArchive(existing, item);
+            if (existing.pilotMode !== item.pilotMode) current.modified = true;
             current.runlist[index] = item;
             current.selection = index;
             log(`Updated ${file.name}`);
             return;
         }
     }
+    current.modified = true;
     current.runlist.push(item);
     current.selection = current.runlist.length - 1;
     log(`Added ${file.name}`);
 }
 
 function removeFile(index) {
+    current.modified = true;
     current.runlist.splice(index, 1);
     if (!current.runlist.length) current.selection = undefined;
     else if (current.selection > index) current.selection--;
@@ -97,6 +102,7 @@ async function openConfiguration() {
     current.runlist = items;
     current.selection = items.length ? 0 : undefined;
     current.file = file;
+    current.modified = false;
     log(`Opened ${file.name}`);
 }
 
@@ -111,6 +117,7 @@ async function saveConfiguration(saveAs = false) {
     }));
     await writeFile(file, JSON.stringify(entries, null, 4));
     current.file = file;
+    current.modified = false;
     log(`Saved ${file.name}`);
 }
 
@@ -128,6 +135,7 @@ async function run() {
         // Read the latest saved edits without writing the list's mode into the source.
         const experiment = await load(item.file);
         experiment.setPilotMode(item.pilotMode);
+        shareArchive(item, experiment);
         log(`${mode}: compiling ${name}…`);
         const started = await experiment.runJS(true, folder);
         log(started ? `${mode}: opened ${name} in a browser tab.` : `Cancelled ${name}`);
@@ -142,6 +150,7 @@ export function browserCallbacks() {
     const unavailable = () => current.busy || !selected();
     return {
         new: new Callback(() => {
+            current.modified = false;
             current.runlist = [];
             current.selection = undefined;
             current.file = undefined;
@@ -156,7 +165,10 @@ export function browserCallbacks() {
         openConfiguration: new Callback(() => perform(openConfiguration), busy, "open"),
         save: new Callback(() => perform(saveConfiguration), busy, "save"),
         saveAs: new Callback(() => perform(() => saveConfiguration(true)), busy, "saveAs"),
-        togglePiloting: new Callback(() => selected().setPilotMode(!selected().pilotMode), unavailable, "togglePiloting"),
+        togglePiloting: new Callback(() => {
+            selected().setPilotMode(!selected().pilotMode);
+            current.modified = true;
+        }, unavailable, "togglePiloting"),
         openSelection: new Callback(() => perform(() =>
             sendExperiment("builder", { ...selected().file }, resources.get(selected()))
         ), unavailable),

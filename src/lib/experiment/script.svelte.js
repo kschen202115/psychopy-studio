@@ -8,6 +8,8 @@ export class Script {
     file = $state();
     // text content of this script
     content = $state.raw("");
+    savedContent = $state.raw("");
+    modified = $derived(this.content !== this.savedContent);
     // these are only relevant if script is open in an editor
     canUndo = $state.raw(false)
     canRedo = $state.raw(false)
@@ -93,6 +95,7 @@ export class Script {
         const content = this.content
         await writeFile(file, content)
         this.file = file
+        this.savedContent = content
         if (this.content === content) this.canUndo = false
     }
 
@@ -106,6 +109,7 @@ export class Script {
         }
         // load content from file
         this.content = await readFile(file)
+        this.savedContent = this.content
         // store file
         this.file = file
     }

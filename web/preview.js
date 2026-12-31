@@ -1,3 +1,4 @@
+import { captureResult } from "./archive.svelte.js";
 import { base } from "$app/paths";
 import { compile } from "./python.js";
 import { preparePilotFiles } from "./pilotFiles.js";
@@ -56,13 +57,15 @@ export async function preview(experiment, folder) {
         const result = await compile(experiment, "PsychoJS");
         const files = await preparePilotFiles(folder, file.stem, result, tab);
         if (!files || tab.closed) return tab.close();
-        pilots.set(id, files);
         const url = new URL(`preview/${id}/index.html`, root);
         if (pilot) url.searchParams.set("__pilotToken", "local");
+        const stopCapture = await captureResult(experiment, files, url, pilot);
+        pilots.set(id, files);
         tab.location.replace(url);
         const timer = setInterval(() => {
             if (tab.closed) {
                 clearInterval(timer);
+                stopCapture();
                 pilots.delete(id);
             }
         }, 1000);

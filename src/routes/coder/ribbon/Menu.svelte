@@ -1,4 +1,5 @@
 <script>
+    import StudioMenu from "$web/StudioMenu.svelte";
     import { getContext } from "svelte";
     import { Menu, MenuItem, MenuSeparator, SubMenu } from '$lib/ui/menu/frameMenu';
     import PrefsDialog from '$lib/dialogs/preferences/PrefsDialog.svelte';
@@ -39,13 +40,11 @@
             label={translate("Open file...")} 
             action="open"
         />
-        {#if electron}
-            <MenuItem
-                icon="/icons/btn-open.svg"
-                label={translate("Open folder...")}
-                action="folderOpen"
-            />
-        {/if}
+        <MenuItem
+            icon="/icons/btn-open.svg"
+            label={translate("Open folder...")}
+            action="folderOpen"
+        />
         <MenuItem 
             icon="/icons/btn-save.svg" 
             label={translate("Save file")}
@@ -123,6 +122,8 @@
                 icon="/icons/btn-paste.svg"
                 action="paste"
             />
+        {:else}
+            <StudioMenu section="edit" />
         {/if}
 
         <MenuSeparator />
@@ -161,6 +162,8 @@
             />
 
             <MenuSeparator />
+        {:else}
+            <StudioMenu section="view" />
         {/if}
 
         <MenuItem 
@@ -241,6 +244,8 @@
                 action="openUserFolder"
             />
         </SubMenu>
+    {:else}
+        <StudioMenu section="tools" />
     {/if}
 
     <SubMenu label={translate("Help")}>
@@ -249,6 +254,8 @@
                 label={translate("App info")}
                 action="about"
             />
+        {:else}
+            <StudioMenu section="help" />
         {/if}
         <MenuItem 
             label={translate("PsychoPy Homepage")}

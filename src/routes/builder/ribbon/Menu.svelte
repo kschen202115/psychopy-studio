@@ -1,4 +1,5 @@
 <script>
+    import StudioMenu from "$web/StudioMenu.svelte";
     import { getContext } from "svelte";
     import { Menu, MenuItem, MenuSeparator, SubMenu } from '$lib/ui/menu/frameMenu';
     import { dialogsOpen } from "$lib/ui/dialog";
@@ -75,6 +76,7 @@
                 label={translate("Select experiment folder for resources")}
                 action="selectFolder"
             />
+            <MenuItem label={translate("Browse files...")} action="browseFiles" />
         {/if}
 
         <MenuSeparator />
@@ -139,6 +141,8 @@
                 icon="/icons/btn-paste.svg"
                 action="paste"
             />
+        {:else}
+            <StudioMenu section="edit" />
         {/if}
 
         <MenuSeparator />
@@ -178,6 +182,8 @@
             />
 
             <MenuSeparator />
+        {:else}
+            <StudioMenu section="view" />
         {/if}
 
         <MenuItem 
@@ -208,13 +214,11 @@
             disabled={!current.experiment.settings}
         />
 
-        {#if electron}
-            <MenuItem
-                label={translate("Show readme")}
-                icon="/icons/btn-new.svg"
-                action="showReadme"
-            />
-        {/if}
+        <MenuItem
+            label={translate("Show readme")}
+            icon="/icons/btn-new.svg"
+            action="showReadme"
+        />
 
         <MenuSeparator />
 
@@ -364,6 +368,8 @@
                 action="openUserFolder"
             />
         </SubMenu>
+    {:else}
+        <StudioMenu section="tools" />
     {/if}
 
     <SubMenu label={translate("Help")}>
@@ -372,6 +378,8 @@
                 label={translate("App info")}
                 action="about"
             />
+        {:else}
+            <StudioMenu section="help" />
         {/if}
         <MenuItem 
             label={translate("PsychoPy Homepage")}

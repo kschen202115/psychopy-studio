@@ -96,7 +96,7 @@
         onclick={evt => selected = true}
         onauxclick={evt => {
             // do close method
-            close(evt);
+            if (close?.(evt) === false) return;
             // select default tab
             siblings.selected.index = undefined;
         }}
@@ -126,7 +126,7 @@
             class=close-btn
             onclick={(evt) => {
                 // do close method
-                close(evt);
+                if (close?.(evt) === false) return;
                 // select default tab
                 siblings.selected.index = undefined;
             }}

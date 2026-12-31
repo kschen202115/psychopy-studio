@@ -57,7 +57,7 @@
         if (params.has("demo")) {
             loadDemo(current.experiment, params.get("demo")).catch(error => window.alert(error.message))
         }
-        onMount(() => receiveExperiments("runner", (file, resources) => {
+        onMount(() => receiveExperiments(["runner", "builder", "coder"], (file, resources) => {
             if (current.experiment.history.past.length) return
             callbacks.openFile.fcn(file, resources).catch(error => window.alert(error.message))
         }))

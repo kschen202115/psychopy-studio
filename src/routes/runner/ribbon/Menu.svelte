@@ -1,4 +1,5 @@
 <script>
+    import StudioMenu from "$web/StudioMenu.svelte";
     import callbacks from '../callbacks.svelte.js';
     import { getContext } from "svelte";
     import { Menu, MenuItem, MenuSeparator, SubMenu } from '$lib/ui/menu/frameMenu';
@@ -113,6 +114,8 @@
             />
 
             <MenuSeparator />
+        {:else}
+            <StudioMenu section="view" />
         {/if}
 
         <MenuItem 
@@ -195,6 +198,8 @@
                 action="openUserFolder"
             />
         </SubMenu>
+    {:else}
+        <StudioMenu section="tools" />
     {/if}
 
     <SubMenu label={translate("Help")}>
@@ -203,6 +208,8 @@
                 label={translate("App info")}
                 action="about"
             />
+        {:else}
+            <StudioMenu section="help" />
         {/if}
         <MenuItem 
             label={translate("PsychoPy Homepage")}
