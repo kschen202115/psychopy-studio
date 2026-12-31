@@ -28,9 +28,10 @@
         APPLY: !valid
     })
 
-    function apply(evt) {
+    function apply(evt, keepOpen=false) {
         element.trim();
-        element.restore.set();
+        // Only Apply keeps the dialog open and needs another restore point.
+        if (keepOpen) element.restore.set();
         onapply(evt);
     }
 
@@ -55,7 +56,7 @@
         />
         <DialogButton
             action=APPLY
-            onclick={apply}
+            onclick={evt => apply(evt, true)}
             disabled={btnsDisabled.APPLY}
         />
         {#each Object.entries(extraButtons) as [label, onclick]}

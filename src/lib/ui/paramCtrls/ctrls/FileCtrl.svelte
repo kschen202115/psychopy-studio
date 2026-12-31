@@ -1,4 +1,5 @@
 <script>
+    import { electron as web } from "$web/preload.js";
     import { validateFile } from "./validators.svelte.js";
     import { translate } from "$lib/translation";
     import SingleLineCtrl from "./SingleLineCtrl.svelte";
@@ -27,8 +28,9 @@
         let file = await browseFileOpen(types, current.experiment?.file?.parent);
         // if one was selected, use it
         if (file) {
+            const path = file.handle ? await web.files.rememberResource(file) : file.file
             // make relative to experiment folder if inside it
-            param.val = relativeIfInside(file.file, current.experiment?.file?.parent)
+            param.val = relativeIfInside(path, current.experiment?.file?.parent)
         }
     }
 </script>

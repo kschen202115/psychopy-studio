@@ -1,4 +1,5 @@
 <script>
+    import { electron as web } from "$web/preload.js";
     import { validateFile, validateFileList } from "./validators.svelte.js";
     import { Param } from "$lib/experiment";
     import { Button } from "$lib/ui/button";
@@ -123,8 +124,9 @@
         }
         // apply to param
         for (let file of files) {
+            const path = file.handle ? await web.files.rememberResource(file) : file.file
             // make relative to experiment folder if inside it
-            param.val.push(relativeIfInside(file.file, current.experiment?.file?.parent))
+            param.val.push(relativeIfInside(path, current.experiment?.file?.parent))
         }
     }
 

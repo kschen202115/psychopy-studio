@@ -1,11 +1,10 @@
 <script>
+    import { python as webPython } from "$web/preload.js";
     import { validateConditions } from "./validators.svelte.js";
     import TableCtrl from "./TableCtrl.svelte";
     import { python } from "$lib/globals.svelte";
     import { current } from "../../../../routes/builder/globals.svelte";
     import Info from "$lib/ui/tooltip/Info.svelte";
-    import Tooltip from "$lib/ui/tooltip/Tooltip.svelte";
-    import { slide } from "svelte/transition";
     import { translate } from "$lib/translation";
 
     let {
@@ -28,7 +27,7 @@
     />
     <div class=output>
         {#if param.val}
-            {#await python.liaison.send("app", {
+            {#await (python ?? webPython).liaison.send("app", {
                 command: "try",
                 args: [
                     "psychopy.data.utils:importConditions"
@@ -45,6 +44,8 @@
                     <Info>
                         {resp.result[1].join(", ")}
                     </Info>
+                {:else if !python}
+                    {resp.error}
                 {/if}
             {:catch err}
                 {""}

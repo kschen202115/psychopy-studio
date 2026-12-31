@@ -94,10 +94,8 @@
             <DialogButton
                 action=OK
                 onclick={(evt) => {
-                    // add to experiment
+                    current.experiment.history.update(`add ${dlgComponent.name}`)
                     current.routine.addComponent(dlgComponent);
-                    // set restore point
-                    dlgComponent.restore.set()
                 }}
                 disabled={btnsDisabled.OK}
             />

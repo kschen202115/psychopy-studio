@@ -1,4 +1,5 @@
 <script>
+    import { python as webPython } from "$web/preload.js";
     import ParamCtrl from "./ParamCtrl.svelte";
     import { PaneGroup, Pane, PaneResizer } from "paneforge";
     import { python } from "$lib/globals.svelte";
@@ -17,13 +18,13 @@
             return
         }
         // skip if python isn't ready yet
-        if (!python?.ready) {
+        if (python && !python.ready) {
             return
         }
         // start off just saying "Translating..."
-        jsParam.val = `// ${translate("Translating...")}`
+        jsParam.val = `// ${translate("Translating...")}`;
         // do translation in Python
-        python.liaison.send("app", {
+        (python ?? webPython).liaison.send("app", {
             command: "try",
             args: [
                 "psychopy.experiment.py2js_transpiler:translatePythonToJavaScript", 

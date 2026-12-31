@@ -5,7 +5,7 @@
  * should be registered via a closure.
  */
 
-import { python } from "$lib/globals.svelte";
+import { electron, python } from "$lib/globals.svelte";
 import { translate, locales } from "$lib/translation";
 import { profiles } from "$lib/experiment";
 import Namespace from "$lib/experiment/namespace.json";
@@ -111,6 +111,8 @@ export function validateFile(param, valid, expDir) {
             ).replaceAll("{}", param.allowedVals)
         }
     }
+    // A browser file handle only exposes a relative name.
+    if (!electron) return
     // warn if there's no experiment dir
     if (!expDir) {
         valid.warning = translate(
@@ -244,6 +246,7 @@ export function validateSurvey(param, valid) {}
 export function validateFileList(param, valid, expDir, items) {
     // combine child item validation
     valid.value = items.every(item => item.valid.value)
+    if (!electron) return
     // if we have an experiment directory...
     if (expDir) {
         // ...warn if any files fall outside of it
