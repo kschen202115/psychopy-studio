@@ -1,3 +1,4 @@
+import { python as webPython } from "$web/preload.js";
 import FallbackPreferencesProfile from "$lib/preferences.json";
 import { python, electron } from "$lib/globals.svelte";
 import { getLocale } from "$lib/translation";
@@ -39,7 +40,7 @@ export var profiles = $state({
         value: {},
         pending: trackPromise(),
         isFallback: undefined,
-        getter: async (timeout) => await python.liaison.send("app", {
+        getter: async (timeout) => await (python ?? webPython).liaison.send("app", {
             command: "run",
             args: ["psychopy.experiment:getElementProfiles"]
         }, timeout)
@@ -48,7 +49,7 @@ export var profiles = $state({
         value: {},
         pending: trackPromise(),
         isFallback: undefined,
-        getter: async (timeout) => await python.liaison.send("app", {
+        getter: async (timeout) => await (python ?? webPython).liaison.send("app", {
             command: "run",
             args: ["psychopy.experiment:getLoopProfiles"]
         }, timeout)
@@ -57,10 +58,10 @@ export var profiles = $state({
         value: {},
         pending: trackPromise(),
         isFallback: undefined,
-        getter: async (timeout) => await python.liaison.send("app", {
+        getter: async (timeout) => python ? await python.liaison.send("app", {
             command: "run",
             args: ["psychopy.experiment:getDeviceProfiles"]
-        }, timeout)
+        }, timeout) : {}
     },
     preferences: {
         value: FallbackPreferencesProfile,
@@ -166,4 +167,7 @@ if ( python ) {
             populate()
         }
     })
+} else if (location.pathname.endsWith("/builder/") || location.pathname.endsWith("/builder")) {
+    // The browser has no desktop hardware or Python startup event.
+    Promise.all(Object.keys(profiles).map(key => refresh(key))).catch(console.error)
 }

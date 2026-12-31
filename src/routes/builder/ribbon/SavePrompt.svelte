@@ -13,13 +13,6 @@
         shown=$bindable()
     } = $props()
 
-    $effect(() => {
-        if (shown && !current.experiment.history.past.length) {
-            // if shown when there are no changes, skip and go straight to the action
-            shown = false;
-            action()
-        }
-    })
 </script>
 
 {#if current.experiment.history.past.length}
@@ -31,18 +24,15 @@
         {#snippet buttons()}
             <DialogButton
                 action=YES
-                onclick={(evt) => {
-                    // if yes, save and do action
-                    callbacks.save.fcn()
-                    action(evt)
+                onclick={async (evt) => {
+                    shown = false
+                    const saved = await callbacks.save.fcn()
+                    if (saved && !current.experiment.history.past.length) await action(evt)
                 }}
             />
             <DialogButton
                 action=NO
-                onclick={(evt) => {
-                    // if no, just do action
-                    action(evt)
-                }}
+                onclick={action}
             />
             <DialogButton action=CANCEL />
         {/snippet}

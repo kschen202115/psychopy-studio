@@ -1,7 +1,8 @@
 import { devices } from "$lib/globals.svelte";
 import { python, electron } from "$lib/globals.svelte";
 import path from "path-browserify";
-import { parsePath } from "$lib/utils/files";
+import { parsePath, readFile, writeFile, browseFileSave } from "$lib/utils/files";
+import { python as webPython } from "$web/preload.js";
 import xmlFormat from 'xml-formatter';
 import { Routine, StandaloneRoutine } from "./routine.svelte";
 import { Component } from "./component.svelte";
@@ -63,6 +64,7 @@ export class AlertsManager {
      * Generate a new set of alerts
      */
     update() {
+        if (!python) return
         // compile scripts to generate new alerts
         if (!this.unlisten) {
             // start listening (also indicates busy)
@@ -606,11 +608,12 @@ export class Experiment {
      * @param {Object} node JSON object representing this Experiment
      */
     fromJSON(node) {
-        // reset experiment
+        // A snapshot stores the path, but undo/redo must retain the live browser handle.
+        const file = this.file
         this.reset(true, false)
         // set basic attributes
         if (node.filename) {
-            this.file = parsePath(node.filename);
+            this.file = file?.file === node.filename ? file : parsePath(node.filename)
         }
         this.version = node.version;
         // copy settings (use defaults if snapshot has no settings)
@@ -646,6 +649,10 @@ export class Experiment {
         if (typeof node === "string") {
             let document = new DOMParser().parseFromString(node, "application/xml");
             node = document.getElementsByTagName("PsychoPy2experiment")[0];
+        }
+        if (node?.tagName !== "PsychoPy2experiment" || !node.querySelector("Settings") ||
+            !node.querySelector("Routines") || !node.querySelector("Flow")) {
+            throw new Error("Please select a valid PsychoPy experiment (.psyexp).")
         }
         // reset experiment
         this.reset(true, false)
@@ -722,14 +729,7 @@ export class Experiment {
         // mark as loading
         this.loading = file
         try {
-            // read text content from file
-            let content
-            if (electron) {
-                content = await electron.files.load(file.file)
-            } else {
-                // without electron, file needs to have a handle (from a UI interaction)
-                content = await file.handle.text()
-            }
+            const content = await readFile(file)
             // wait for settings
             await this.ready
             // load from content
@@ -754,24 +754,7 @@ export class Experiment {
         let content = ser.serializeToString(node)
         // make human readable
         content = xmlFormat(content)
-        // write file
-        if (electron) {
-            await electron.files.save(
-                $state.snapshot(file.file), 
-                content
-            )
-        } else {
-            // get file writable from handle
-            file.writable = await file.handle.createWritable();
-            // write to file
-            file.writable.seek(0);
-            file.writable.write(content);
-            file.writable.close();
-        }
-        // if indicated in exp settings, export JS
-        if (this.settings.params['exportHTML'].val === "on Save") {
-            this.writeScript("PsychoJS")
-        }
+        await writeFile(file, content)
     }
 
     /**
@@ -783,8 +766,17 @@ export class Experiment {
      */
     async writeScript(target="PsychoPy", dryrun=false) {
         if (!python) {
-            console.error("Script writing is not available in browser.")
-            return
+            if (dryrun) return webPython.compile(this, target)
+            const js = target === "PsychoJS"
+            const extension = js ? ".js" : ".py"
+            const file = await browseFileSave([{
+                description: js ? "JavaScript" : "Python",
+                accept: { [js ? "text/javascript" : "text/x-python-code"]: [extension] }
+            }], this.file.stem + extension)
+            if (!file) return
+            const { script } = await webPython.compile(this, target)
+            await writeFile(file, script)
+            return file.file
         }
         // error if there's no psyexp
         if (!dryrun && !this.file.file) {
@@ -973,6 +965,7 @@ export class Experiment {
      * @param {boolean} compile If true, compile the experiment to JS before running
      */
     async runJS(compile=true) {
+        if (!python) return webPython.psychojs.run(this)
         // wait for settings
         await this.ready
         // compile first if requested
@@ -988,11 +981,6 @@ export class Experiment {
         }
 
         if (this.pilotMode) {
-            // fail if there's no Python to run server in
-            if (!python) {
-                console.error("Script running is not available in browser.")
-                return
-            }
             // get PsychoJS library
             await python.liaison.send("app",
                 {

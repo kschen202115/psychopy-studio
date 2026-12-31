@@ -4,7 +4,8 @@ import { dialogsOpen } from "$lib/ui/dialog";
 import path from "path-browserify";
 import { newWindow, openIn, showDevTools, focusNextPanel, showBuilder, showCoder, showRunner } from "$lib/utils/views.svelte"
 import { browseFileOpen, browseFileSave, parsePath } from "$lib/utils/files.js";
-import { Routine, StandaloneRoutine, Component, HasParams } from "$lib/experiment"
+import { Experiment, Routine, StandaloneRoutine, Component, HasParams } from "$lib/experiment"
+import { electron as web } from "$web/preload.js";
 import { prefs } from "$lib/preferences.svelte";
 import { translate } from "$lib/translation";
 import { Callback } from "$lib/utils/shortcuts";
@@ -17,9 +18,7 @@ import { resetPrefs, openUserFolder, reinstallPython, restartPython, gotoHomepag
  */
 export const prompts = $state({
     NEW: false,
-    OPEN: false,
-    PYCOMPILE: false,
-    PYRUN: false
+    OPEN: false
 });
 
 /* File */
@@ -46,7 +45,15 @@ export async function file_open() {
 
 async function openFile(file) {
     // construct an Experiment object from the file
-    await current.experiment.fromFile(file);
+    if (electron) {
+        await current.experiment.fromFile(file)
+    } else {
+        // Preserve the active experiment and its handles if the new XML fails to load.
+        const next = new Experiment()
+        await next.fromFile(file)
+        current.experiment = next
+        web.files.resetResources()
+    }
     // choose current routine
     current.tab = current.experiment.routines[0]?.id
     // mark as no longer modified
@@ -71,45 +78,37 @@ async function revealFolder() {
 }
 
 
-export async function file_save() {
-    // can't save while a file is still loading
-    if (current.experiment.loading) {
-        return
-    }
-    // diverge here based on whether there is a current file...
-    if (current.experiment.file.file) {
-        current.experiment.toFile(
-            $state.snapshot(current.experiment.file)
-        )
-        // mark as no longer modified
-        current.experiment.history.clear()
-    } else {
-        return file_save_as()
+let saving = $state(false)
+
+export async function file_save(saveAs=false) {
+    const exp = current.experiment
+    if (exp.loading || saving) return
+    saving = true
+    try {
+        let file = exp.file
+        if (saveAs || !file.file) {
+            file = await browseFileSave(
+                [{ description: translate("PsychoPy Experiments"), accept: { "application/xml": [".psyexp"] } }],
+                exp.file.file || "untitled.psyexp"
+            )
+            if (!file) return
+        }
+        const lastEdit = exp.history.past.at(-1)
+        await exp.toFile(file)
+        exp.file = file
+        // A write can finish after another edit. Only mark the saved state clean.
+        if (exp.history.past.at(-1) === lastEdit) exp.history.clear()
+        if (electron && exp.settings.params.exportHTML?.val === "on Save") {
+            await exp.writeScript("PsychoJS")
+        }
+        return file
+    } finally {
+        saving = false
     }
 }
 
-export async function file_save_as() {
-    // can't save while a file is still loading
-    if (current.experiment.loading) {
-        return
-    }
-    // open file browser
-    let file = await browseFileSave(
-        [
-            { description: translate("PsychoPy Experiments"), accept: {"application/xml": [".psyexp"]} }
-        ],
-        current.experiment.file?.file || "untitled.psyexp"
-    )
-    // abort if no file
-    if (!file || !file.file) {
-        return
-    }
-    // set file
-    current.experiment.file = file
-    // save
-    await file_save()
-
-    return current.experiment.file
+export function file_save_as() {
+    return file_save(true)
 }
 
 function close() {
@@ -252,7 +251,7 @@ export async function togglePiloting() {
     // update history
     current.experiment.history.update(`toggle pilot mode`)
     // toggle pilot mode
-    current.experiment.settings.params['runMode'].val = !current.experiment.settings.params['runMode'].val;
+    current.experiment.setPilotMode(!current.experiment.pilotMode)
 }
 
 
@@ -260,48 +259,14 @@ async function sendToRunner() {
     await openIn(current.experiment.file.file, "runner")
 }
 
-/**
- * Compile experiment to a JS file
- * 
- * @param {boolean} focus Focus Coder afterwards
- */
-async function compilePython(focus=true) {
-    // if no file, save as
-    if (current.experiment.file?.file === undefined) {
-        await file_save_as()
-        // if cancelled save, cancel compile
-        if (current.experiment.file?.file === undefined) {
-            return
-        }
+async function compileScript(target, focus=true) {
+    if (electron && !current.experiment.file.file) {
+        const saved = await file_save_as()
+        if (!saved) return
     }
-    // use experiment object to write
-    let target = await current.experiment.writeScript("PsychoPy")
-    // open in Coder
-    openIn(target, "coder", focus);
-
-    return target
-}
-
-/**
- * Compile experiment to a JS file
- * 
- * @param {boolean} focus Focus Coder afterwards
- */
-async function compileJS(focus=true) {
-    // if no file, save as
-    if (current.experiment.file?.file === undefined) {
-        await file_save_as()
-        // if cancelled save, cancel compile
-        if (current.experiment.file?.file === undefined) {
-            return
-        }
-    }
-    // use experiment object to write
-    let target = await current.experiment.writeScript("PsychoJS");
-    // open in Coder
-    openIn(target, "coder", focus);
-
-    return target
+    const file = await current.experiment.writeScript(target)
+    if (electron && file) openIn(file, "coder", focus)
+    return file
 }
 
 async function runPython() {
@@ -316,8 +281,7 @@ async function runPython() {
             return
         }
     }
-    // compile to JS
-    await compilePython(false)
+    await compileScript("PsychoPy", false)
     // send to runner
     await sendToRunner()
     // mute error popups (errors will be shown in Runner)
@@ -338,9 +302,7 @@ async function stopPython(executable) {
 }
 
 async function runJS() {
-    if (!python) {
-        return
-    }
+    if (!python) return current.experiment.runJS()
     // if no file, save as
     if (current.experiment.file?.file === undefined) {
         await file_save_as()
@@ -349,11 +311,10 @@ async function runJS() {
             return
         }
     }
-    // compile to JS
-    await compileJS(false)
+    await compileScript("PsychoJS", false)
     // run
     if (current.experiment.pilotMode) {
-        await current.experiment.runJS(true)
+        await current.experiment.runJS(false)
     } else {
         await window.open(`https://run.pavlovia.org/${current.project.namespace?.path}/${current.project.path}`)
     }
@@ -362,8 +323,19 @@ async function runJS() {
 
 export default {
     // show the save prompt, which calls file_new/file_open once unsaved changes are dealt with
-    new: new Callback(() => prompts.NEW = true, undefined, "new"),
-    open: new Callback(() => prompts.OPEN = true, undefined, "open"),
+    new: new Callback(() => {
+        if (!current.experiment.history.past.length) return file_new()
+        prompts.NEW = true
+    }, () => saving, "new"),
+    open: new Callback(
+        () => {
+            if (!current.experiment.history.past.length) return file_open()
+            prompts.OPEN = true
+        },
+        () => saving || current.experiment.loading,
+        "open"
+    ),
+    selectFolder: new Callback(web.files.selectResourceFolder, () => Boolean(electron || current.experiment.loading)),
     revealFolder: new Callback(
         revealFolder,
         () => current.experiment.file?.parent === undefined,
@@ -371,12 +343,13 @@ export default {
     ),
     save: new Callback(
         file_save,
-        () => current.experiment.loading || !current.experiment.valid || (!current.experiment.history.past.length && current.experiment.file.file),
+        () => saving || !current.experiment.settings || current.experiment.loading ||
+            !current.experiment.valid || (!current.experiment.history.past.length && current.experiment.file.file),
         "save"
     ),
     saveAs: new Callback(
         file_save_as,
-        () => current.experiment.loading || !current.experiment.valid,
+        () => saving || !current.experiment.settings || current.experiment.loading || !current.experiment.valid,
         "saveAs"
     ),
     close: new Callback(close, undefined, "close"),
@@ -400,28 +373,28 @@ export default {
     ),
     sendToRunner: new Callback(
         sendToRunner,
-        () => !current.experiment.valid || !current.experiment.file.file,
+        () => !electron || !current.experiment.valid || !current.experiment.file.file,
         "sendToRunner"
     ),
     compilePython: new Callback(
-        compilePython,
-        () => !current.experiment.valid,
+        () => compileScript("PsychoPy"),
+        () => !current.experiment.settings || !current.experiment.valid,
         "compilePython"
     ),
     runPython: new Callback(
         runPython,
-        () => !current.experiment.valid,
+        () => !python || !current.experiment.valid,
         "runPython"
     ),
     stopPython: new Callback(stopPython, undefined, "stopPython"),
     compileJS: new Callback(
-        compileJS,
-        () => !current.experiment.valid,
+        () => compileScript("PsychoJS"),
+        () => !current.experiment.settings || !current.experiment.valid,
         "compileJS"
     ),
     runJS: new Callback(
         runJS,
-        () => !current.experiment.valid || (!current.experiment.pilotMode && !current.project),
+        () => !current.experiment.settings || !current.experiment.valid || (electron && !current.experiment.pilotMode && !current.project),
         "runJS"
     ),
     showDevTools: new Callback(showDevTools, undefined, "showDevTools"),

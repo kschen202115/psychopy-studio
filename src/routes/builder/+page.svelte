@@ -24,7 +24,7 @@
     // parse url params
     let params = new URLSearchParams(location.search)
     // if given a file to open, open it
-    if (params.get("fileOpen")) {
+    if (electron && params.get("fileOpen")) {
         params.get("fileOpen").split(",").forEach(
             item => callbacks.openFile.fcn(item)
         )
@@ -140,9 +140,11 @@
         bind:shown={current.tip.shown}
     />
     <!-- this will prompt to user to give keyboard permission, if needed -->
-    <KeyboardAccessPrompt 
-        experiment={current.experiment}
-    />
+    {#if electron}
+        <KeyboardAccessPrompt
+            experiment={current.experiment}
+        />
+    {/if}
     <!-- this will setup themeing -->
     <Theme />
     <!-- this will setup keyboard shortcuts -->

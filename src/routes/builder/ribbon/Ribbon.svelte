@@ -14,6 +14,7 @@
     import { translate } from "$lib/translation";
 
     let current = getContext("current");
+    let localPreview = $derived(!electron || current.experiment.pilotMode);
 
     let show = $state({
         findDlg: false,
@@ -63,6 +64,15 @@
             ghost
             tight
         />
+        {#if !electron}
+            <Button
+                icon="/icons/rbn-file.svg"
+                tooltip={translate("Select experiment folder for resources")}
+                action="selectFolder"
+                ghost
+                tight
+            />
+        {/if}
         <SavePrompt
             bind:shown={prompts.OPEN}
             action={file_open}
@@ -164,7 +174,7 @@
         {/if}
     </RibbonSection>
 
-    {#if python?.ready}
+    {#if !electron || python?.ready}
         <RibbonSection label={translate("Desktop")} icon="/icons/rbn-desktop.svg">
             <Button
                 icon="/icons/btn-compilepy.svg" 
@@ -174,61 +184,65 @@
                 ghost
                 tight
             /> 
-            <Button
-                icon="/icons/btn-{current.experiment.pilotMode ? "pilot" : "run"}py.svg" 
-                tooltip={current.experiment.pilotMode ? translate("Pilot experiment locally") : translate("Run experiment locally")}
-                action="runPython"
-                bind:awaiting={awaiting.runpy}
-                cancel={evt => callbacks.stopPython.fcn()}
-                ghost
-                tight
-            />
+            {#if python}
+                <Button
+                    icon="/icons/btn-{current.experiment.pilotMode ? "pilot" : "run"}py.svg"
+                    tooltip={current.experiment.pilotMode ? translate("Pilot experiment locally") : translate("Run experiment locally")}
+                    action="runPython"
+                    bind:awaiting={awaiting.runpy}
+                    cancel={evt => callbacks.stopPython.fcn()}
+                    ghost
+                    tight
+                />
+            {/if}
         </RibbonSection>
 
         <RibbonSection label={translate("Browser")} icon="/icons/rbn-browser.svg">
             <Button
-                    icon="/icons/btn-compilejs.svg" 
-                    tooltip={translate("Write experiment as a .js file")} 
-                    action="compileJS"
-                    bind:awaiting={awaiting.compilejs}
-                    ghost
-                    tight
-                />
-                <Button
-                    icon="/icons/btn-{current.experiment.pilotMode ? "pilot" : "run"}js.svg" 
-                    tooltip={current.experiment.pilotMode ? translate("Pilot experiment in browser") : translate("Run experiment in browser")}
-                    action="runJS"
-                    bind:awaiting={awaiting.runjs}
-                    ghost
-                    tight
-                />
+                icon="/icons/btn-compilejs.svg"
+                tooltip={translate("Write experiment as a .js file")}
+                action="compileJS"
+                bind:awaiting={awaiting.compilejs}
+                ghost
+                tight
+            />
+            <Button
+                icon="/icons/btn-{localPreview ? "pilot" : "run"}js.svg"
+                tooltip={localPreview ? translate("Pilot experiment in browser") : translate("Run experiment in browser")}
+                action="runJS"
+                bind:awaiting={awaiting.runjs}
+                ghost
+                tight
+            />
         </RibbonSection>
     {/if}
 
-    <RibbonSection label={translate("Pavlovia")} icon="/icons/rbn-pavlovia.svg">
+    {#if git}
+        <RibbonSection label={translate("Pavlovia")} icon="/icons/rbn-pavlovia.svg">
         
-        <PavloviaSync>
-            {#snippet button(sync)}
-                <Button
-                    icon="/icons/btn-sync.svg" 
-                    tooltip={translate("Sync experiment")} 
-                    onclick={(evt) => sync(
-                        $state.snapshot(current.experiment.file.parent), 
-                        $state.snapshot(current.user)
-                    )}
-                    disabled={!current.user || !current.experiment.file.file}
-                    ghost
-                    tight
-                />
-            {/snippet}
-        </PavloviaSync>
-        <div class=padded>
-            <UserCtrl />
-        </div>
-        <div class=padded>
-            <ProjectCtrl />
-        </div>
-    </RibbonSection>
+            <PavloviaSync>
+                {#snippet button(sync)}
+                    <Button
+                        icon="/icons/btn-sync.svg"
+                        tooltip={translate("Sync experiment")}
+                        onclick={(evt) => sync(
+                            $state.snapshot(current.experiment.file.parent),
+                            $state.snapshot(current.user)
+                        )}
+                        disabled={!current.user || !current.experiment.file.file}
+                        ghost
+                        tight
+                    />
+                {/snippet}
+            </PavloviaSync>
+            <div class=padded>
+                <UserCtrl />
+            </div>
+            <div class=padded>
+                <ProjectCtrl />
+            </div>
+        </RibbonSection>
+    {/if}
 
     <RibbonGap></RibbonGap>
 
