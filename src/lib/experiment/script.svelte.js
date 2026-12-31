@@ -90,13 +90,10 @@ export class Script {
         if (typeof file === "string") {
             file = parsePath(file)
         }
-        // if we were keeping track of history, clear it now
-        this.canUndo = false
-        // write content to file
-        writeFile(
-            $state.snapshot(this.file.file),
-            $state.snapshot(this.content)
-        )
+        const content = this.content
+        await writeFile(file, content)
+        this.file = file
+        if (this.content === content) this.canUndo = false
     }
 
     /**

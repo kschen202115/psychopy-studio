@@ -1,5 +1,4 @@
 <script>
-    import callbacks from '../callbacks.svelte.js';
     import { getContext } from "svelte";
     import { Menu, MenuItem, MenuSeparator, SubMenu } from '$lib/ui/menu/frameMenu';
     import PrefsDialog from '$lib/dialogs/preferences/PrefsDialog.svelte';
@@ -11,7 +10,6 @@
     import Demos from "./Demos.svelte";
     import { translate } from "$lib/translation";
 
-    import { join } from "path-browserify";
 
     let current = getContext("current");
 
@@ -41,11 +39,13 @@
             label={translate("Open file...")} 
             action="open"
         />
-        <MenuItem 
-            icon="/icons/btn-open.svg" 
-            label={translate("Open folder...")} 
-            action="folderOpen"
-        />
+        {#if electron}
+            <MenuItem
+                icon="/icons/btn-open.svg"
+                label={translate("Open folder...")}
+                action="folderOpen"
+            />
+        {/if}
         <MenuItem 
             icon="/icons/btn-save.svg" 
             label={translate("Save file")}
@@ -56,14 +56,12 @@
             label={translate("Save file as...")}
             action="saveAs"
         />
-        <MenuItem
-            label={translate("Reveal in file explorer")}
-            action="revealFolder"
-        />
-        <MenuItem
-            label={translate("Close window")}
-            action="close"
-        />
+        {#if electron}
+            <MenuItem
+                label={translate("Reveal in file explorer")}
+                action="revealFolder"
+            />
+        {/if}
 
         <MenuSeparator />
 
@@ -77,20 +75,22 @@
             action="resetPrefs"
         />
 
-        <MenuSeparator />
+        {#if electron}
+            <MenuSeparator />
 
-        <MenuItem
-            label={translate("Minimize window")}
-            action="minimize"
-        />
-        <MenuItem
-            label={translate("Close window")}
-            action="close"
-        />
-        <MenuItem
-            label={translate("Quit")}
-            action="quit"
-        />
+            <MenuItem
+                label={translate("Minimize window")}
+                action="minimize"
+            />
+            <MenuItem
+                label={translate("Close window")}
+                action="close"
+            />
+            <MenuItem
+                label={translate("Quit")}
+                action="quit"
+            />
+        {/if}
     </SubMenu>
 
     <SubMenu label={translate("Edit")} icon="/icons/rbn-edit.svg">
@@ -105,23 +105,25 @@
             action="redo"
         />
 
-        <MenuSeparator />
+        {#if electron}
+            <MenuSeparator />
 
-        <MenuItem 
-            label={translate("Cut text")}
-            icon="/icons/btn-cut.svg"
-            action="cut"
-        />
-        <MenuItem 
-            label={translate("Copy text")}
-            icon="/icons/btn-copy.svg"
-            action="copy"
-        />
-        <MenuItem 
-            label={translate("Paste text")}
-            icon="/icons/btn-paste.svg"
-            action="paste"
-        />
+            <MenuItem
+                label={translate("Cut text")}
+                icon="/icons/btn-cut.svg"
+                action="cut"
+            />
+            <MenuItem
+                label={translate("Copy text")}
+                icon="/icons/btn-copy.svg"
+                action="copy"
+            />
+            <MenuItem
+                label={translate("Paste text")}
+                icon="/icons/btn-paste.svg"
+                action="paste"
+            />
+        {/if}
 
         <MenuSeparator />
 
@@ -133,47 +135,50 @@
     </SubMenu>
 
     <SubMenu label={translate("View")} icon="/icons/rbn-windows.svg">
-        <MenuItem 
-            label={translate("Reload window")}
-            action="reload"
-        />
-        <MenuItem 
-            label={translate("Force reload window")}
-            action="forceReload"
-        />
+        {#if electron}
+            <MenuItem
+                label={translate("Reload window")}
+                action="reload"
+            />
+            <MenuItem
+                label={translate("Force reload window")}
+                action="forceReload"
+            />
 
-        <MenuSeparator />
+            <MenuSeparator />
 
-        <MenuItem
-            label={translate("Zoom in")}
-            action="zoomIn"
-        />
-        <MenuItem
-            label={translate("Zoom out")}
-            action="zoomOut"
-        />
-        <MenuItem
-            label={translate("Reset zoom")}
-            action="resetZoom"
-        />
+            <MenuItem
+                label={translate("Zoom in")}
+                action="zoomIn"
+            />
+            <MenuItem
+                label={translate("Zoom out")}
+                action="zoomOut"
+            />
+            <MenuItem
+                label={translate("Reset zoom")}
+                action="resetZoom"
+            />
 
-        <MenuSeparator />
+            <MenuSeparator />
+        {/if}
 
         <MenuItem 
             label={translate("Show Builder")}
             action="showBuilder"
         />
-        <MenuItem 
-            label={translate("Show Runner")}
-            action="showRunner"
-        />
+        {#if electron}
+            <MenuItem
+                label={translate("Show Runner")}
+                action="showRunner"
+            />
 
-        <MenuSeparator />
-
-        <MenuItem 
-            label={translate("Show developer tools")}
-            action="showDevTools"
-        />
+            <MenuSeparator />
+            <MenuItem
+                label={translate("Show developer tools")}
+                action="showDevTools"
+            />
+        {/if}
     </SubMenu>
 
     {#if electron}
@@ -199,49 +204,53 @@
         </SubMenu>
     {/if}
 
-    <SubMenu label={translate("Demos")}>
-        <Demos />
-    </SubMenu>
+    {#if python}
+        <SubMenu label={translate("Demos")}>
+            <Demos />
+        </SubMenu>
+    {/if}
 
-    <SubMenu label={translate("Tools")} icon="/icons/btn-hamburger.svg">
-        <MenuItem 
-            label={translate("Manage plugins and packages")}
-            icon="/icons/btn-plugin.svg"
-            onclick={evt => show.pluginMgr = true}
-            disabled={!python?.ready}
-        />
-        {#if python}
+    {#if electron}
+        <SubMenu label={translate("Tools")} icon="/icons/btn-hamburger.svg">
+            <MenuItem 
+                label={translate("Manage plugins and packages")}
+                icon="/icons/btn-plugin.svg"
+                onclick={evt => show.pluginMgr = true}
+                disabled={!python?.ready}
+            />
+            {#if python}
+                <MenuSeparator />
+
+                <MenuItem
+                    label={translate("Restart Python")}
+                    action="restartPython"
+                />
+                <MenuItem
+                    label={translate("Reinstall Python")}
+                    action="reinstallPython"
+                    disabled={!python?.ready || Object.keys(status.settingUp).length}
+                />
+                <MenuItem
+                    label={translate("Install PsychoPy from Git...")}
+                    onclick={evt => show.psychopyBranchDlg = true}
+                />
+            {/if}
             <MenuSeparator />
 
-            <MenuItem 
-                label={translate("Restart Python")}
-                action="restartPython"
-            />
-            <MenuItem 
-                label={translate("Reinstall Python")}
-                action="reinstallPython"
-                disabled={!python?.ready || Object.keys(status.settingUp).length}
-            />
             <MenuItem
-                label={translate("Install PsychoPy from Git...")}
-                onclick={evt => show.psychopyBranchDlg = true}
-            />
-        {/if}
-        {#if electron}
-            <MenuSeparator />
-
-            <MenuItem 
                 label={translate("Open PsychoPy user folder")}
                 action="openUserFolder"
             />
-        {/if}
-    </SubMenu>
+        </SubMenu>
+    {/if}
 
     <SubMenu label={translate("Help")}>
-        <MenuItem
-            label={translate("App info")}
-            action="about"
-        />
+        {#if electron}
+            <MenuItem
+                label={translate("App info")}
+                action="about"
+            />
+        {/if}
         <MenuItem 
             label={translate("PsychoPy Homepage")}
             action="gotoHomepage"
@@ -254,8 +263,8 @@
             label={translate("Help Forum")}
             action="gotoForum"
         />
-        <MenuSeparator />
         {#if electron}
+            <MenuSeparator />
             {#await electron.version() then version}
                 <MenuItem
                     label="{translate("PsychoPy")} {version}"

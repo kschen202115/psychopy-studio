@@ -27,7 +27,7 @@
     // parse url params
     let params = new URLSearchParams(location.search)
     // if given a file to open, open it
-    if (params.get("fileOpen")) {
+    if (electron && params.get("fileOpen")) {
         params.get("fileOpen").split(",").forEach(
             item => current.openFile(item)
         )
@@ -154,5 +154,7 @@
         {callbacks}
     />
     <!-- this will setup a Python instance -->
-    <SetupPython />
+    {#if python}
+        <SetupPython />
+    {/if}
 </Frame>

@@ -39,7 +39,7 @@ async function fileOpen() {
         return
     }
     // load from file
-    current.openFile(file)
+    await current.openFile(file)
 }
 
 async function folderOpen() {
@@ -70,10 +70,11 @@ async function fileSave() {
         return fileSaveAs()
     }
     // save
-    current.pages[current.tab].toFile(current.pages[current.tab].file)    
+    await current.pages[current.tab].toFile(current.pages[current.tab].file)
 }
 
 async function fileSaveAs() {
+    const script = current.pages[current.tab]
     // open file browser
     let file = await browseFileSave(
         [
@@ -81,16 +82,13 @@ async function fileSaveAs() {
             { description: translate("JavaScript Scripts"), accept: {"text/javascript": [".js"]} },
             { description: translate("Data Files"), accept: {"text/csv": [".csv"], "application/json": [".json"]}},
         ],
-        current.pages[current.tab]?.file?.file || "untitled.py"
+        script.file?.file || script.file?.name || "untitled.py"
     )
     // abort if no file
     if (file === undefined) {
         return
     }
-    // set file
-    current.pages[current.tab].file = file
-    // save
-    await fileSave()
+    await script.toFile(file)
 }
 
 function quit() {
@@ -106,7 +104,7 @@ function undo() {
 }
 
 function redo() {
-    current.pages[current.tab]?.editor?.getModel()?.undo()
+    current.pages[current.tab]?.editor?.getModel()?.redo()
 }
 
 function find() {
@@ -172,9 +170,6 @@ async function runJS() {
         await current.pages[current.tab].runJS(false)
     }  
 }
-
-
-;
 
 
 export default {

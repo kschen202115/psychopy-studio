@@ -100,6 +100,8 @@
         (async () => {
             // initialise monaco loader
             monaco = await loader.init();
+            // A file may have opened in another tab while Monaco was loading.
+            if (!container?.isConnected) return
             // figure out language from file
             if (!language) {
                 language = languages[file?.ext] || "text"

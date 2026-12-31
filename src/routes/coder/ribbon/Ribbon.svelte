@@ -6,7 +6,7 @@
     import { getContext } from "svelte";
     import { Button, SwitchButton } from '$lib/ui/button';
     import { UserCtrl } from '$lib/pavlovia';
-    import { electron, python } from "$lib/globals.svelte";
+    import { electron, python, git } from "$lib/globals.svelte";
     import { translate } from "$lib/translation";
 
     let current = getContext("current");
@@ -79,27 +79,29 @@
         />
     </RibbonSection>
 
-    <RibbonSection label={translate("Experiment")} icon="/icons/rbn-experiment.svg">
-        <SwitchButton 
-            labels={["Pilot", "Run"]} 
-            tooltip={current.pages[current.tab]?.pilotMode ? translate("Experiment will run in pilot mode") : translate("Experiment will run in run mode")}
-            bind:value={
-                () => !current.pages[current.tab]?.pilotMode,
-                (value) => current.pages[current.tab].setPilotMode(!value)
-            } 
-            disabled={callbacks.togglePiloting.disabled}
-        />
+    {#if python}
+        <RibbonSection label={translate("Experiment")} icon="/icons/rbn-experiment.svg">
+            <SwitchButton
+                labels={["Pilot", "Run"]}
+                tooltip={current.pages[current.tab]?.pilotMode ? translate("Experiment will run in pilot mode") : translate("Experiment will run in run mode")}
+                bind:value={
+                    () => !current.pages[current.tab]?.pilotMode,
+                    (value) => current.pages[current.tab].setPilotMode(!value)
+                }
+                disabled={callbacks.togglePiloting.disabled}
+            />
         
-        {#if python?.ready}
-            <Button
-                icon="/icons/btn-send{current.pages[current.tab]?.pilotMode ? "pilot" : "run"}.svg" 
-                tooltip={translate("Send experiment to runner")} 
-                action="sendToRunner"
-                ghost
-                tight
-            /> 
-        {/if}
-    </RibbonSection>
+            {#if python?.ready}
+                <Button
+                    icon="/icons/btn-send{current.pages[current.tab]?.pilotMode ? "pilot" : "run"}.svg"
+                    tooltip={translate("Send experiment to runner")}
+                    action="sendToRunner"
+                    ghost
+                    tight
+                />
+            {/if}
+        </RibbonSection>
+    {/if}
     {#if python?.ready}
         <RibbonSection label={translate("Run")} icon="/icons/btn-runpy.svg">
             <Button
@@ -114,11 +116,13 @@
         </RibbonSection>
     {/if}
 
-    <RibbonSection label={translate("Pavlovia")} icon="/icons/rbn-pavlovia.svg">
-        <div class=padded>
-            <UserCtrl />
-        </div>
-    </RibbonSection>
+    {#if git}
+        <RibbonSection label={translate("Pavlovia")} icon="/icons/rbn-pavlovia.svg">
+            <div class=padded>
+                <UserCtrl />
+            </div>
+        </RibbonSection>
+    {/if}
 
     <RibbonGap></RibbonGap>
 
