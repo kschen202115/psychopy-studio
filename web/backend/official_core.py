@@ -39,7 +39,7 @@ def _default_core_src() -> Path:
     env = os.environ.get("PSYCHOPY_CORE_SRC")
     if env:
         return Path(env)
-    repo = Path(__file__).resolve().parents[1]
+    repo = Path(__file__).resolve().parents[2]
     for candidate in (repo.parent / "psychopy-core-src", repo / "psychopy-core-src"):
         if (candidate / "psychopy" / "experiment").is_dir():
             return candidate

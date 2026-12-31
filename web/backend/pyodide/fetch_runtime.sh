@@ -13,7 +13,7 @@ set -euo pipefail
 VER="v0.26.4"
 BASE="https://cdn.jsdelivr.net/pyodide/${VER}/full"
 HERE="$(cd "$(dirname "$0")" && pwd)"
-OUT="$(cd "$HERE/../.." && pwd)/static/pyodide/runtime"
+OUT="$(cd "$HERE/../../.." && pwd)/static/pyodide/runtime"
 NUMPY="numpy-1.26.4-cp312-cp312-pyodide_2024_0_wasm32.whl"
 
 # pandas + its deps come from the pyodide index (names/versions per

@@ -8,7 +8,7 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-REPO="$(cd "$HERE/../.." && pwd)"
+REPO="$(cd "$HERE/../../.." && pwd)"
 CORE_REV=995f4b3531a09acfc803d5b0274aadf85068e2b9
 OUT="$REPO/static/pyodide/psychopy-core.zip"
 WORK="$(mktemp -d)"

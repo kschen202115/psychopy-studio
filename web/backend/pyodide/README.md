@@ -1,6 +1,6 @@
 # PsychoPy compiler in Pyodide
 
-Opening Builder starts a [module worker](../../src/lib/official/pyodideWorker.js).
+Opening Builder starts a [module worker](../../../src/lib/official/pyodideWorker.js).
 It loads Pyodide, NumPy, pandas and a trimmed copy of PsychoPy from the site.
 The worker imports [official_core.py](../official_core.py) and dispatches
 commands through `handle_command(command, args, kwargs)`. Each command has a

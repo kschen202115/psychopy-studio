@@ -5,7 +5,7 @@ same Builder and Coder interface in Chrome and Electron. In the browser, a Web
 Worker runs the official PsychoPy compiler with Pyodide. A static site can serve
 the app. Visitors need no Python installation.
 
-[中文使用说明](WEB.md) · [Browser implementation](web/README.md) · [Compiler backend](web_backend/README.md) · [Pyodide build](web_backend/pyodide/README.md)
+[中文使用说明](WEB.md) · [Browser implementation](web/README.md) · [Compiler backend](web/backend/README.md) · [Pyodide build](web/backend/pyodide/README.md)
 
 ## Run the web app locally
 

@@ -47,4 +47,4 @@ npm run test:web
 
 `npm run test:web` 用本机 Chrome 打开生产构建，临时服务只监听本机。测试自动代选文件，实际读写使用浏览器提供的文件句柄，不接触个人实验。预览测试会下载官方运行库。单独执行 `npm test` 运行的是 Electron 回归测试。
 
-编译器源码版本固定在 [构建脚本](web_backend/pyodide/build_archive.sh) 中。已有对应源码时，可通过 `PSYCHOPY_CORE_SRC` 指向包含 `psychopy/` 的源码根目录。详见 [编译器说明](web_backend/pyodide/README.md)。
+编译器源码版本固定在 [构建脚本](web/backend/pyodide/build_archive.sh) 中。已有对应源码时，可通过 `PSYCHOPY_CORE_SRC` 指向包含 `psychopy/` 的源码根目录。详见 [编译器说明](web/backend/pyodide/README.md)。

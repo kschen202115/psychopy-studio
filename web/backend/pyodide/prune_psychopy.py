@@ -11,8 +11,8 @@ Deletes everything else, then prunes empty dirs.
 import os, shutil, sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent          # web_backend/pyodide
-REPO = HERE.parents[1]                           # repo root
+HERE = Path(__file__).resolve().parent  # web/backend/pyodide
+REPO = HERE.parents[2]
 
 # upstream psychopy package (PSYCHOPY_CORE_SRC points at the checkout root that
 # contains psychopy/, matching official_core.py and build_archive.sh).

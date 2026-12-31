@@ -11,6 +11,7 @@ would enable commands that require desktop services.
 | [files.js](files.js) | Native file pickers, read/write handles and input/download fallback |
 | [resources.js](resources.js) | Tab-local file references, directory-relative paths and conditions data |
 | [python.js](python.js) | Builder liaison messages and compilation through the [Pyodide worker](../src/lib/official/pyodideWorker.js) |
+| [backend/](backend/README.md) | PsychoPy compiler commands, Pyodide build scripts and an optional local WebSocket server |
 | [preview.js](preview.js) | Open the pilot tab during the user gesture, compile, prepare its files and clean them up after the tab closes |
 | [psychojsLib.js](psychojsLib.js) | Resolve the version named by the compiler and fetch the shared PsychoJS library |
 | [previewStorage.js](previewStorage.js) | IndexedDB storage for temporary previews and versioned libraries |

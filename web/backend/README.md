@@ -2,7 +2,7 @@
 
 Builder runs the official PsychoPy compiler in a Pyodide web worker.
 **The browser app needs no Python server.** To build or run the site,
-follow the [project README](../README.md).
+follow the [project README](../../README.md).
 
 ## What lives here
 
@@ -14,15 +14,15 @@ follow the [project README](../README.md).
 
 ## How Builder compiles an experiment
 
-1. [web/python.js](../web/python.js) sends the current experiment XML,
+1. [web/python.js](../python.js) sends the current experiment XML,
    condition table contents and relative media paths to the
-   [worker client](../src/lib/official/backend.js).
-2. The [Pyodide worker](../src/lib/official/pyodideWorker.js) loads the
+   [worker client](../../src/lib/official/backend.js).
+2. The [Pyodide worker](../../src/lib/official/pyodideWorker.js) loads the
    bundled source of `official_core.py` and calls
    `handle_command(command, args, kwargs)` in a temporary directory.
 3. `compilePsychoPy` returns a Python script. `compilePsychoJS` returns
    JavaScript, HTML and the resource list used by the
-   [browser preview](../web/preview.js). The preview reads the actual
+   [browser preview](../preview.js). The preview reads the actual
    media files from the selected folder.
 
 After editing `official_core.py`, rebuild the site with `npm run svelte:build`

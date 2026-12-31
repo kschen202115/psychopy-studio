@@ -15,7 +15,7 @@
 
 // single source of truth: the transport-agnostic backend core, inlined at build
 // time so there is no second copy to keep in sync.
-import officialCoreSource from "../../../web_backend/official_core.py?raw";
+import officialCoreSource from "$web/backend/official_core.py?raw";
 
 // self-hosted pyodide runtime + numpy (fetch_runtime.sh) — no external CDN at
 // run time. All other python deps are vendored in the archive (no micropip).
