@@ -123,11 +123,15 @@
 		"svelte:prepare": "svelte-kit sync || echo ''",
 		"svelte:check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"svelte:check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
+		"web:backend": "python3 web_backend/official_backend.py",
+		"web:prepare": "bash web_backend/pyodide/fetch_runtime.sh && bash web_backend/pyodide/build_archive.sh",
+		"web:build": "npm run web:prepare && npm run svelte:build",
 		"electron:start": "electron electron/src/index.cjs",
 		"electron:lint": "echo \"No linting configured\"",
 		"build": "npm run svelte:build && electron-builder build",
 		"dev": "npm run electron:start",
 		"test": "playwright test",
+		"test:web": "playwright test --config web/playwright.config.js",
 		"test:ui": "playwright test --ui"
 	},
 	"devDependencies": {
@@ -175,7 +179,6 @@
 	},
 	"optionalDependencies": {
 		"@rollup/rollup-linux-x64-gnu": "*",
-		"dmg-builder": "^0.5.1",
 		"node-mac-permissions": "^2.5.0"
 	},
 	"os": [
