@@ -1,7 +1,7 @@
 <script>
     import { getContext, onMount } from "svelte";
-    import { ButtonTab, Notebook, NotebookPage } from "$lib/utils/notebook";
-    import { CodeEditor } from "$lib/utils/code";
+    import { ButtonTab, Notebook, NotebookPage } from "$lib/ui/notebook";
+    import { CodeEditor } from "$lib/ui/code";
     import { prefs } from "$lib/preferences.svelte";
     import { Script } from "$lib/experiment";
     import { translate } from "$lib/translation";
@@ -18,10 +18,14 @@
     let current = getContext("current")
 </script>
 
-<Notebook>
+<Notebook
+    id="editor-notebook"
+>
     {#each Object.entries(current.pages) as [i, page]}
         <NotebookPage
             label={page.file.name}
+            data-file={page.file.file}
+            initial={parseInt(i)===0}
             close={(evt) => current.pages.splice(i, 1)}
             bind:selected={
                 () => current.tab === parseInt(i),

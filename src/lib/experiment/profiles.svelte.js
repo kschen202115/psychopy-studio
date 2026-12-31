@@ -1,104 +1,173 @@
-import FallbackComponentProfiles from "$lib/experiment/fallbacks/components.json";
-import FallbackLoopProfiles from "$lib/experiment/fallbacks/loops.json";
-import FallbackDeviceProfiles from "$lib/experiment/fallbacks/devices.json";
+import { python as webPython } from "$web/preload.js";
 import FallbackPreferencesProfile from "$lib/preferences.json";
-import { python } from "$lib/globals.svelte";
+import { python, electron } from "$lib/globals.svelte";
 import { getLocale } from "$lib/translation";
-import { isOfficialBackendClientAvailable, sendOfficialBackendCommand } from "$lib/official/backend.js";
 
 
+function trackPromise() {
+    // create promise with functions
+    let pending = Promise.withResolvers()
+    // start off unresolved and unrejected
+    pending.resolved = false
+    pending.rejected = false
+    // get original resolve and reject functions
+    let { resolve, reject } = pending
+    // on resolution, mark resolved
+    pending.resolve = function (value) {
+        resolve(value)
+        this.resolved = true
+    }
+    // on rejection, mark rejected
+    pending.reject = function (value) {
+        reject(value)
+        this.rejected = !this.resolved
+    }
+
+    return pending
+}
+
+
+/**
+ * Each set of profiles has:
+ * - value: the profiles themselves
+ * - pending: resolvers for a promise which resolves once profiles are available (with `fallback`
+ *   set to the error if Python failed and last saved profiles were used instead)
+ * - isFallback: Whether or not the resolved values are a fallback (e.g. from last load)
+ * - getter: import string for the Python function which gets the profiles
+ */
 export var profiles = $state({
-    components: FallbackComponentProfiles,
-    loops: FallbackLoopProfiles,
-    devices: FallbackDeviceProfiles,
-    preferences: FallbackPreferencesProfile
-})
-
-export var profileSources = $state({
-    components: "fallback",
-    loops: "fallback",
-    devices: "fallback",
-    preferences: "fallback"
-})
-
-export var pending = $state({
-    components: Promise.withResolvers(),
-    loops: Promise.withResolvers(),
-    devices: Promise.withResolvers(),
-    preferences: Promise.withResolvers()
-})
-
-function applyProfiles(kind, data, source) {
-    Object.assign(profiles[kind], data)
-    profileSources[kind] = source
-    return profiles[kind]
-}
-
-async function requestOfficialProfiles(command) {
-    if (python?.liaison) {
-        return await python.liaison.send("app", {
+    components: {
+        value: {},
+        pending: trackPromise(),
+        isFallback: undefined,
+        getter: async (timeout) => await (python ?? webPython).liaison.send("app", {
             command: "run",
-            args: [command]
-        }, 100000)
+            args: ["psychopy.experiment:getElementProfiles"]
+        }, timeout)
+    },
+    loops: {
+        value: {},
+        pending: trackPromise(),
+        isFallback: undefined,
+        getter: async (timeout) => await (python ?? webPython).liaison.send("app", {
+            command: "run",
+            args: ["psychopy.experiment:getLoopProfiles"]
+        }, timeout)
+    },
+    devices: {
+        value: {},
+        pending: trackPromise(),
+        isFallback: undefined,
+        getter: async (timeout) => python ? await python.liaison.send("app", {
+            command: "run",
+            args: ["psychopy.experiment:getDeviceProfiles"]
+        }, timeout) : {}
+    },
+    preferences: {
+        value: FallbackPreferencesProfile,
+        pending: trackPromise(),
+        isFallback: undefined,
+        getter: async (timeout) => FallbackPreferencesProfile
     }
-    if (isOfficialBackendClientAvailable()) {
-        return await sendOfficialBackendCommand(command, {}, { timeout: 100000 })
+})
+
+/**
+ * Get a set of profiles from Python, store them as the last received values and resolve their
+ * promise.
+ *
+ * @param {string} key Which set of profiles to get (e.g. "components", "loops", "devices")
+ * @param {number} timeout How long to wait for Python to respond (ms)
+ * @param {boolean} force If true, replace the pending promise even if it's already resolved (so
+ * anything awaiting it shows as loading again)
+ * @returns {Promise<object>} Promise which resolves to the received profiles (or the last saved
+ * profiles, if Python fails to get them), or rejects (also rejecting the pending promise) if
+ * Python fails to get them and there are no saved profiles to fall back on
+ */
+export async function refresh(key, timeout=undefined, force=false) {
+    // refresh a previously rejected or fallen back promise (or any promise, if forced)
+    if (force || profiles[key].pending.rejected || profiles[key].isFallback) {
+        profiles[key].pending = trackPromise()
     }
-    throw new Error("No official PsychoPy backend is available for profiles.")
-}
-
-export function refreshProfileKind(kind, command) {
-    const source = python?.liaison ? "python-liaison" : "official-web-backend"
-    const resolver = Promise.withResolvers()
-    pending[kind] = resolver
-    // Keep Builder usable with local fallback profiles while the official
-    // backend request is in flight. On success, mutate only the profile cache
-    // with official data; on failure, remain explicitly degraded.
-    resolver.resolve(profiles[kind])
-    return requestOfficialProfiles(command)
-        .then(data => applyProfiles(kind, data, source))
-        .catch(err => {
-            profileSources[kind] = "fallback"
-            console.warn(`Using degraded fallback ${kind} profiles because official profile loading failed.`, err)
-            return profiles[kind]
-        })
-}
-
-async function setOfficialLocale() {
-    if (!python?.liaison) return
-    return await python.liaison.send("app", {
-        command: "try",
-        args: [
-            "psychopy.localization:setLocale",
-            getLocale()
-        ]
-    })
-}
-
-async function loadOfficialProfiles() {
+    // get the relevant promise now, in case it's overwritten mid-function
+    let pending = profiles[key].pending
+    // get profiles from supplied getters
+    let data
     try {
-        await setOfficialLocale()
+        data = await profiles[key].getter(timeout)
     } catch (err) {
-        console.warn("Failed to set official PsychoPy locale before loading profiles.", err)
-    }
+        // get last saved profiles
+        let saved = electron?.state.getProfiles()?.[key]
+        // if there are none, mark as rejected
+        if (!saved) {
+            pending.reject(err)
+            throw err
+        }
+        // otherwise, fall back on last saved profiles
+        console.error(`Failed to get ${key} profiles from Python, using last saved profiles.`, err)
+        profiles[key].value = saved
+        pending.resolve(profiles[key].value)
+        profiles[key].isFallback = true
 
-    refreshProfileKind("components", "psychopy.experiment:getElementProfiles")
-    refreshProfileKind("loops", "psychopy.experiment:getLoopProfiles")
-    refreshProfileKind("devices", "psychopy.experiment:getDeviceProfiles")
-    pending.preferences.resolve(profiles.preferences)
+        return profiles[key].value
+    }
+    // store as last received, to use next time before Python is ready
+    electron?.state.setProfiles(key, data)
+    // replace profiles
+    profiles[key].value = data
+    pending.resolve(profiles[key].value)
+    profiles[key].isFallback = false
+
+    return profiles[key].value
 }
 
-if (python) {
-    // Desktop profile loading is tied to the Python setup flow. Seed the
-    // Builder immediately from bundled fallback profiles so the UI remains
-    // usable before the app liaison finishes starting.
-    pending.components.resolve(profiles.components)
-    pending.loops.resolve(profiles.loops)
-    pending.devices.resolve(profiles.devices)
-    pending.preferences.resolve(profiles.preferences)
-    python.liaison.ready("app").then(loadOfficialProfiles).catch(err => {
-        console.warn("Using degraded fallback profiles because Python liaison did not become ready.", err)
+// use last received profiles until we receive new ones
+for (let [key, value] of Object.entries(electron?.state.getProfiles() || {})) {
+    if (profiles[key]?.getter && value) {
+        profiles[key].value = value
+        profiles[key].pending.resolve(profiles[key].value)
+        profiles[key].isFallback = true
+    }
+}
+
+/**
+ * Get all profiles from Python, once Liaison has started (if it ever does)
+ */
+function populate() {
+    return python.liaison.ready("app").then(
+        // set language before getting profiles
+        () => python.liaison.send("app", {
+            command: "try",
+            args: [
+                "psychopy.localization:setLocale",
+                getLocale()
+            ]
+        })
+    ).then(
+        () => Promise.all(
+            Object.keys(profiles).filter(
+                key => profiles[key].getter
+            ).map(
+                key => refresh(key)
+            )
+        )
+    ).catch(
+        err => console.error("Failed to get profiles from Python.", err)
+    )
+}
+
+if ( python ) {
+    populate()
+    // populate again if the app's Python is restarted, as e.g. new plugins may have added Components
+    python.liaison.listen("restarting", (evt, { isApp }) => {
+        if (isApp) {
+            // until then, what we have is from the last load
+            for (let profile of Object.values(profiles)) {
+                profile.isFallback = true
+            }
+            populate()
+        }
     })
-} else {
-    loadOfficialProfiles()
+} else if (location.pathname.endsWith("/builder/") || location.pathname.endsWith("/builder")) {
+    // The browser has no desktop hardware or Python startup event.
+    Promise.all(Object.keys(profiles).map(key => refresh(key))).catch(console.error)
 }

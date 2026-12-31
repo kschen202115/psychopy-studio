@@ -1,6 +1,6 @@
 <script>
-    import { Button } from "$lib/utils/buttons";
-    import { Dialog } from "$lib/utils/dialog";
+    import { Button } from "$lib/ui/button";
+    import { Dialog } from "$lib/ui/dialog";
     import Project from "./Project.svelte";
     import { projects } from "$lib/globals.svelte";
     import { translate } from "$lib/translation";
@@ -13,7 +13,7 @@
         // get file handle from system dialog
         let handle = await window.showOpenFilePicker({
             types: [{
-                description: "PsychoPy Projects",
+                description: translate("PsychoPy Projects"),
                 accept: {
                     "application/json": [".json"]
                 }
@@ -45,12 +45,10 @@
 
 
 <Dialog
-    id=manageProjects
+    data-testid=manageProjects
     title={translate("Local projects")}
     bind:shown={shown}
-    buttons={{
-        OK: (evt) => {}
-    }}
+    buttons={["OK"]}
 >
     <div
         class=projects-list
@@ -62,7 +60,7 @@
         {/each}
 
         <Button
-            label="Import projects"
+            label={translate("Import projects")}
             onclick={openProjectsFile}
         />
     </div>

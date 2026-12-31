@@ -1,4 +1,4 @@
-import { electron } from "$lib/globals.svelte";
+import { electron, panels } from "$lib/globals.svelte";
 import { resolve } from "$app/paths"
 
 
@@ -22,7 +22,7 @@ export function newWindow(target) {
  * @param {string} file File to open
  * @param {string} target Window to open in
  */
-export async function openIn(file, target) {
+export async function openIn(file, target, focus=true) {
     if (electron) {
         // get windows matching target
         let windows = await electron.windows.get(target);
@@ -36,7 +36,9 @@ export async function openIn(file, target) {
         // send request to window to open file
         await electron.windows.send(id, "fileOpen", $state.snapshot(file))
         // focus window
-        await electron.windows.focus(id)
+        if (focus) {
+            await electron.windows.focus(id)
+        }
     }
 }
 
@@ -44,6 +46,9 @@ export async function openIn(file, target) {
  * Show the first of a particular window, or open one if none are open
  */
 export async function showWindow(target, focus=true) {
+    if (!electron && target !== "runner") {
+        return newWindow(target)
+    }
     if (electron) {
         // get windows matching target
         let windows = await electron.windows.get(target);
@@ -62,10 +67,51 @@ export async function showWindow(target, focus=true) {
 }
 
 /**
+ * Show the first Builder window, or open one if none are open
+ */
+export function showBuilder() {
+    return showWindow("builder")
+}
+
+/**
+ * Show the first Coder window, or open one if none are open
+ */
+export function showCoder() {
+    return showWindow("coder")
+}
+
+/**
+ * Show the first Runner window, or open one if none are open
+ */
+export function showRunner() {
+    return showWindow("runner")
+}
+
+/**
  * Show the devtools panel in the current window
  */
 export function showDevTools() {
     if (electron) {
         electron.windows.devtools()
     }   
+}
+
+
+/**
+ * Move focus to the next focusable panel, in DOM order
+ */
+export function focusNextPanel() {
+    // sort focus panels by DOM position
+    let sorted = panels.toSorted(
+        (a, b) => a.handle.compareDocumentPosition(b.handle) === 4 ? -1 : 1
+    )
+    // get index of focused panel
+    let i = sorted.findIndex(
+        obj => obj.hasFocus(obj.handle)
+    )
+    // focus the next panel
+    let target = sorted[
+        i < sorted.length - 1 ? i + 1 : 0
+    ]
+    target.receiveFocus(target.handle)
 }

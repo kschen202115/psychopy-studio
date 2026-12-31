@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Pure-deletion pruning of upstream psychopy to the traced 117-module core.
+"""Pure-deletion pruning of upstream psychopy to the compiler and its dependencies.
 
 Operates on a copy; never edits .py contents. Keeps:
-  - .py files whose dotted module name is in core_mods.txt
+  - .py files whose dotted module name is in core_modules.txt and the bundled javascripthon package
   - data files (.spec/.tmpl/.yaml/.json/.svg/VERSION/...) that live directly in
     a kept package dir, or one data-subdir level below it (e.g. alertsCatalogue/,
     locales/) — but NOT data subdirs hanging directly off the psychopy root.
@@ -51,6 +51,9 @@ for m in mods:
     else:
         print(f"  WARN: no file for module {m}", file=sys.stderr)
 
+# Newer PsychoPy releases vendor the transpiler. Its transformations import
+# each other dynamically, so keep the package together when present.
+keep_py.update((DST / "contrib" / "javascripthon").rglob("*.py"))
 kept_pkg_dirs = {p.parent for p in keep_py}  # dirs that directly hold a kept .py
 
 # Bitmap/source icon resources the backend never reads. NOTE: .svg is KEPT —

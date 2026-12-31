@@ -3,6 +3,9 @@ import { HasParams } from "./param.svelte";
 
 
 export class Routine {
+    /** @type {String} Unique identifier for this Routine */
+    id = crypto.randomUUID();
+
     components = $state([]);
 
     visualStop = $derived.by(() => {
@@ -64,6 +67,13 @@ export class Routine {
      */
     disabled = $derived(this.settings.disabled);
 
+    // are this Routine's settings and all of its Components valid?
+    valid = $derived(
+        this.settings.valid && this.components.every(
+            comp => comp.valid
+        )
+    );
+
 
     constructor() {
         this.tag = "Routine";
@@ -71,6 +81,21 @@ export class Routine {
         // placeholder settings
         this.settings = new Component("RoutineSettingsComponent");
         this.settings.routine = this;
+    }
+
+    /**
+     * Give this Routine, its settings and its Components new IDs, e.g. when it's been created as 
+     * a copy of another Routine
+     */
+    regenerateIds() {
+        // new ID for this Routine
+        this.id = crypto.randomUUID();
+        // new ID for Settings Component
+        this.settings.regenerateIds();
+        // new ID for each Component
+        for (let comp of this.components) {
+            comp.regenerateIds();
+        }
     }
 
     /**
@@ -171,6 +196,7 @@ export class Routine {
     toJSON() {
         // create node
         let node = {
+            id: this.id,
             tag: this.tag,
             name: this.name,
             settings: this.settings.toJSON(),
@@ -190,8 +216,12 @@ export class Routine {
      * @param {Object} node JSON object to populate from
      */
     fromJSON(node) {
-        // clear Components (delete on an array would leave holes and keep its length)
-        this.components.length = 0;
+        // keep ID (if there is one)
+        if (node.id) {
+            this.id = node.id;
+        }
+        // clear Components
+        Object.keys(this.components).forEach(key => delete this.components[key]);
         // populate settings
         this.settings.fromJSON(node.settings);
         // populate components
@@ -273,5 +303,11 @@ export class StandaloneRoutine extends HasParams {
 
         return targets;
     });
+
+    get breadcrumbs() {
+        return {
+            routine: this
+        }
+    }
 }
 

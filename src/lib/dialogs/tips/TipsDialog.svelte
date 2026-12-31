@@ -1,10 +1,11 @@
 <script>
-    import { MessageDialog } from "$lib/utils/dialog";
+    import { MessageDialog, DialogButton } from "$lib/ui/dialog";
     import { electron } from "$lib/globals.svelte";
-    import tips from "./tips.json";
-    import { Icon } from "$lib/utils/icons";
+    import tips from "./tips.svelte.js";
+    import { Icon } from "$lib/ui/icon";
     import { prefs } from "$lib/preferences.svelte";
     import { marked } from "marked";
+    import { onMount } from "svelte";
     import { translate } from "$lib/translation";
 
     let {
@@ -16,7 +17,9 @@
 
     // listen for show message from electron
     if (electron) {
-        electron.windows.listen("showTips", (evt, value) => shown = value)
+        onMount(
+            () => electron.windows.listen("showTips", (evt, value) => shown = value)
+        )
     }
     // pick a tip at random
     let tip = $state.raw();
@@ -37,17 +40,6 @@
 
 <MessageDialog
     title={translate("PsychoPy Tips")}
-    buttons={{
-        OK: evt => {
-            if (hide) {
-                prefs.params.showStartupTips.val = false;
-                prefs.save()
-            }
-        },
-        EXTRA: {
-            Refresh: chooseTip
-        }
-    }}
     bind:shown={shown}
 >
     <div class=tip>
@@ -63,6 +55,21 @@
         <input type=checkbox bind:checked={hide}/>
         {translate("Don't show startup tips")}
     </div>
+    {#snippet buttons()}
+        <DialogButton
+            action=OK
+            onclick={evt => {
+                if (hide) {
+                    prefs.params.showStartupTips.val = false;
+                    prefs.save()
+                }
+            }}
+        />
+        <DialogButton
+            label={translate("Refresh")}
+            onclick={chooseTip}
+        />
+    {/snippet}
 </MessageDialog>
 
 <style>

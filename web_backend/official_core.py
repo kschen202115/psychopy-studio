@@ -54,7 +54,7 @@ TEMP_PREFIX = "psychopy-official-web-"
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("OfficialPsychoPyWebBackend")
 
-_SAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._ -]+")
+_SAFE_NAME_RE = re.compile(r"[^\w. -]+")
 _BROWSER_SCHEMES = ("webfs:", "browser:", "indexeddb:", "blob:")
 _BROWSER_ROOTS = ("/webfs/", "webfs/")
 
@@ -189,9 +189,11 @@ def safe_relative_path(value: str) -> Path:
     for part in PurePosixPath(raw).parts:
         if part in {"", ".", "..", "/"} or part.endswith(":"):
             continue
-        cleaned = _SAFE_NAME_RE.sub("_", part.replace("\x00", "")).strip(" .")
-        if cleaned:
-            parts.append(cleaned[:120])
+        # Resource paths must match the strings stored in the experiment and
+        # in its condition tables, including Unicode and punctuation.
+        if "\x00" in part:
+            raise OfficialBackendError("invalid-resource-path", "Invalid resource name", path=value)
+        parts.append(part)
     if not parts:
         raise OfficialBackendError("invalid-resource-path", "Resource path did not contain a usable filename", path=value)
     return Path(*parts)
@@ -618,6 +620,9 @@ def _arg(args: list[Any], index: int, default: Any = None) -> Any:
 def handle_command(command: str, args: list[Any], kwargs: dict[str, Any]) -> Any:
     if command == "ping":
         return "pong"
+    if command == "psychopy.experiment.py2js_transpiler:translatePythonToJavaScript":
+        from psychopy.experiment.py2js_transpiler import translatePythonToJavaScript
+        return translatePythonToJavaScript(args[0], _arg(args, 1) or [])
     if command in {"getElementProfiles", "psychopy.experiment:getElementProfiles"}:
         return official_component_profiles()
     if command in {"getLoopProfiles", "psychopy.experiment:getLoopProfiles"}:
@@ -660,6 +665,7 @@ def handle_command(command: str, args: list[Any], kwargs: dict[str, Any]) -> Any
             "psychopy.experiment:getElementProfiles",
             "psychopy.experiment:getLoopProfiles",
             "psychopy.experiment:getDeviceProfiles",
+            "psychopy.experiment.py2js_transpiler:translatePythonToJavaScript",
             "roundtripPsyexp",
             "compilePsychoJS",
             "compilePsychoPy",

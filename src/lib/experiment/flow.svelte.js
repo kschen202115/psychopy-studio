@@ -9,7 +9,7 @@ export class Flow {
         // construct flow
         let dynamic = [];
         let currentLoop = this;
-        for (let rt of this.flat) {
+        for (let [i, rt] of this.flat.entries()) {
             // iterate through a flattened flow
             if (rt instanceof LoopInitiator) {
                 // create a loop when we get to an initiator
@@ -41,10 +41,12 @@ export class Flow {
                     currentLoop = currentLoop.parent;
                 }
             } else {
+                // store routine alongside its index, as the same routine can appear more than once
+                let slot = {element: rt, index: i};
                 if (currentLoop instanceof Flow) {
-                    dynamic.push(rt);
+                    dynamic.push(slot);
                 } else {
-                    currentLoop.routines.push(rt);
+                    currentLoop.routines.push(slot);
                 }
             }
         }
@@ -77,10 +79,25 @@ export class Flow {
         this.flat.splice(index, 1);
     }
 
-    relocateElement(element, toIndex) {
-        // get element index
-        let fromIndex = this.flat.indexOf(element);
+    removeLoop(initiator) {
+        // get terminator now while it's still attached to initiator
+        let terminator = initiator.terminator;
+        // remove both initiator and terminator
+        for (let node of [initiator, terminator]) {
+            let index = this.flat.indexOf(node);
+            if (index >= 0) {
+                this.flat.splice(index, 1);
+            }
+        }
+    }
+
+    relocateElement(element, toIndex, fromIndex=undefined) {
+        // if not given, get element index (only reliable if element appears once in the flow)
+        if (fromIndex === undefined) {
+            fromIndex = this.flat.indexOf(element);
+        }
         // convert indices to int
+        fromIndex = parseInt(fromIndex);
         toIndex = parseInt(toIndex);
         // if this changes the indices, adjust
         if (toIndex > fromIndex) {
@@ -117,9 +134,9 @@ export class Flow {
         let node = [];
         // iterate through items
         for (let item of this.flat) {
-            // for Routines, just add name as they're defined elsewhere
+            // for Routines, just add id as they're defined elsewhere
             if (item instanceof Routine || item instanceof StandaloneRoutine) {
-                node.push({ ref: item.name });
+                node.push({ ref: item.id });
                 continue;
             }
             // anything else, use its JSON method
@@ -137,10 +154,9 @@ export class Flow {
         // iterate through items in node
         for (let profile of node) {
             // if profile is a ref to an extant object, get it
-            if ("ref" in profile && profile.ref in this.exp.routines) {
-                this.flat.push(
-                    this.exp.routines[profile.ref]
-                );
+            let ref = "ref" in profile && this.exp.routines.find(rt => rt.id === profile.ref);
+            if (ref) {
+                this.flat.push(ref);
                 continue;
             } else if ("ref" in profile) {
                 // if profile is a ref to a non-existent object, error
@@ -230,10 +246,9 @@ export class Flow {
                     initiators[name].terminator
                 );
             } else {
-                if (name in this.exp.routines) {
-                    this.flat.push(
-                        this.exp.routines[name]
-                    );
+                let routine = this.exp.routines.find(rt => rt.name === name);
+                if (routine) {
+                    this.flat.push(routine);
                     continue;
                 } else {
                     // if profile is a ref to a non-existent object, error
@@ -271,7 +286,7 @@ export class FlowLoop {
                     flat.push(rt.terminator);
                 }
             } else {
-                flat.push(rt);
+                flat.push(rt.element);
             }
         }
 
@@ -281,6 +296,7 @@ export class FlowLoop {
 
 export class LoopInitiator extends HasParams {
 
+    terminator = $state(undefined);
     loopType = $derived(() => this.params['loopType'].val);
     complete = $derived(this.terminator !== undefined);
     index = $derived(this.exp.flow.flat.indexOf(this))
@@ -288,7 +304,6 @@ export class LoopInitiator extends HasParams {
     constructor(tag) {
         super(tag);
         this.exp = undefined;
-        this.terminator = undefined;
     }
 
     addTerminator() {
@@ -319,6 +334,12 @@ export class LoopInitiator extends HasParams {
         newNode.setAttribute("loopType", this.tag);
 
         return newNode;
+    }
+
+    get breadcrumbs() {
+        return {
+            loop: this
+        }
     }
 }
 

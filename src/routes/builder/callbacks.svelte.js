@@ -1,13 +1,25 @@
 import { electron, python } from '$lib/globals.svelte.js';
 import { current } from './globals.svelte.js';
-
+import { dialogsOpen } from "$lib/ui/dialog";
 import path from "path-browserify";
-import { newWindow, openIn, showDevTools } from "$lib/utils/views.svelte"
+import { newWindow, openIn, showDevTools, focusNextPanel, showBuilder, showCoder, showRunner } from "$lib/utils/views.svelte"
 import { browseFileOpen, browseFileSave, parsePath } from "$lib/utils/files.js";
-import { Routine, Component, HasParams } from "$lib/experiment"
+import { Experiment, Routine, StandaloneRoutine, Component, HasParams } from "$lib/experiment"
+import { electron as web } from "$web/preload.js";
 import { prefs } from "$lib/preferences.svelte";
 import { translate } from "$lib/translation";
+import { Callback } from "$lib/utils/shortcuts";
+import { resetPrefs, openUserFolder, reinstallPython, restartPython, gotoHomepage, gotoDocumentation, gotoForum } from "$lib/utils/callbacks.js"
 
+
+/**
+ * Whether each save prompt (shown before an action which would discard unsaved changes) is shown,
+ * keyed by the action it precedes.
+ */
+export const prompts = $state({
+    NEW: false,
+    OPEN: false
+});
 
 /* File */
 
@@ -31,15 +43,19 @@ export async function file_open() {
     await openFile(file)
 }
 
-export async function openFile(file) {
+async function openFile(file) {
     // construct an Experiment object from the file
-    await current.experiment.fromFile(file);
-    // choose current routine
-    if (current.experiment.routines) {
-        current.routine = Object.values(current.experiment.routines)[0];
+    if (electron) {
+        await current.experiment.fromFile(file)
     } else {
-        current.routine = undefined;
+        // Preserve the active experiment and its handles if the new XML fails to load.
+        const next = new Experiment()
+        await next.fromFile(file)
+        current.experiment = next
+        web.files.resetResources()
     }
+    // choose current routine
+    current.tab = current.experiment.routines[0]?.id
     // mark as no longer modified
     current.experiment.history.clear()
     // show readme if there is one
@@ -55,80 +71,70 @@ export async function openFile(file) {
 }
 
 
-export async function revealFolder() {
+async function revealFolder() {
     if (electron && current.experiment.file) {
         electron.files.showItemInFolder(current.experiment.file.file)
     }
 }
 
 
-export async function file_save() {
-    // diverge here based on whether there is a current file...
-    if (current.experiment.file.file) {
-        await current.experiment.toFile(
-            $state.snapshot(current.experiment.file)
-        )
-        // mark as no longer modified
-        current.experiment.history.clear()
-    } else {
-        return file_save_as()
+let saving = $state(false)
+
+export async function file_save(saveAs=false) {
+    const exp = current.experiment
+    if (exp.loading || saving) return
+    saving = true
+    try {
+        let file = exp.file
+        if (saveAs || !file.file) {
+            file = await browseFileSave(
+                [{ description: translate("PsychoPy Experiments"), accept: { "application/xml": [".psyexp"] } }],
+                exp.file.file || "untitled.psyexp"
+            )
+            if (!file) return
+        }
+        const lastEdit = exp.history.past.at(-1)
+        await exp.toFile(file)
+        exp.file = file
+        // A write can finish after another edit. Only mark the saved state clean.
+        if (exp.history.past.at(-1) === lastEdit) exp.history.clear()
+        if (electron && exp.settings.params.exportHTML?.val === "on Save") {
+            await exp.writeScript("PsychoJS")
+        }
+        return file
+    } finally {
+        saving = false
     }
 }
 
-export async function file_save_as() {
-    // open file browser
-    let file = await browseFileSave(
-        [
-            { description: translate("PsychoPy Experiments"), accept: {"application/xml": [".psyexp"]} }
-        ],
-        current.experiment.file?.file || "untitled.psyexp"
-    )
-    // abort if no file
-    if (!file || !file.file) {
-        return
-    }
-    // set file
-    current.experiment.file = file
-    // save
-    await file_save()
-
-    return current.experiment.file
+export function file_save_as() {
+    return file_save(true)
 }
 
-export function close() {
+function close() {
     window.close()
 }
 
-export function quit() {
+function quit() {
     if (electron) {
         electron.quit()
     }
 }
 
 /* Edit */
-export function undo() {
+function undo() {
+    // undo last action in experiment history
     current.experiment.history.undo();
-    // restore focus to tab if possible, otherwise fall back to the first routine
-    if (current.routine && current.routine.name in current.experiment.routines) {
-        current.routine = current.experiment.routines[current.routine.name]
-    } else {
-        current.routine = Object.values(current.experiment.routines)[0]
-    }
 }
 
-export function redo() {
+function redo() {
+    // redo first action in experiment future
     current.experiment.history.redo();
-    // restore focus to tab if possible, otherwise fall back to the first routine
-    if (current.routine && current.routine.name in current.experiment.routines) {
-        current.routine = current.experiment.routines[current.routine.name]
-    } else {
-        current.routine = Object.values(current.experiment.routines)[0]
-    }
 }
 
 /* Experiment */
 
-export async function findReadme() {
+async function findReadme() {
     if (electron && current.experiment.file?.parent) {
         // iterate through siblings in folder
         for (let sibling of await electron.files.scandir(current.experiment.file.parent)) {
@@ -142,7 +148,7 @@ export async function findReadme() {
     }
 }
 
-export async function showReadme() {
+async function showReadme() {
     // find readme file
     let readme = await findReadme()
     // if there is one, load it
@@ -162,7 +168,7 @@ export async function showReadme() {
     current.readme.shown = true
 }
 
-export function copyRoutine(routine=undefined) {
+function copyRoutine(routine=undefined) {
     // use current routine if none given
     if (!routine) {
         routine = current.routine
@@ -171,7 +177,7 @@ export function copyRoutine(routine=undefined) {
     current.clipboard.set(routine.toJSON())
 }
 
-export async function pasteRoutine() {
+async function pasteRoutine() {
     let clipboard = await current.clipboard.get()
     // abort if nothing is in the clipboard
     if (!clipboard) {
@@ -182,23 +188,21 @@ export async function pasteRoutine() {
     if (clipboard.tag === "Routine") {
         element = new Routine()
     } else {
-        element = new HasParams(clipboard.tag)
+        element = new StandaloneRoutine(clipboard.tag)
     }
     element.fromJSON(clipboard)
+    // it's a copy, so needs its own ids
+    element.regenerateIds()
     // if element isn't a Routine, abort
     if (![Routine, HasParams].some(cls => element instanceof cls)) {
         return
     }
-    // make name valid
-    let name = current.experiment.resolveNameConflict(element.name)
-    // set name
-    if (element instanceof Routine) {
-        element.settings.params['name'].val = name
-    } else {
-        element.params['name'].val = name
-    }
-    // add to experiment and select
-    current.experiment.routines[element.name] = current.routine = element
+    // add to experiment
+    current.experiment.addRoutine(element)
+    // select
+    current.tab = element.id
+
+    return element
 }
 
 /**
@@ -206,7 +210,7 @@ export async function pasteRoutine() {
  * 
  * @param {HasParams} component Component to copy
  */
-export function copyComponent(component) {
+function copyComponent(component) {
     // store JSON representation in clipboard
     current.clipboard.set(component.toJSON())
 }
@@ -217,7 +221,7 @@ export function copyComponent(component) {
  * @param {Routine} routine Routine to paste into
  * @param {integer} index Index in the Routine to insert the Component
  */
-export async function pasteComponent(routine, index) {
+async function pasteComponent(routine, index) {
     let clipboard = await current.clipboard.get()
     // abort if nothing is in the clipboard
     if (!clipboard) {
@@ -226,6 +230,8 @@ export async function pasteComponent(routine, index) {
     // create element from clipboard
     let element = new Component(clipboard.tag)
     element.fromJSON(clipboard)
+    // it's a copy, so needs its own id
+    element.regenerateIds()
     // make name valid
     let name = current.experiment.resolveNameConflict(element.name)
     // set name
@@ -239,116 +245,174 @@ export async function pasteComponent(routine, index) {
 /* Run */
 
 
-export function togglePiloting() {
+export async function togglePiloting() {
+    // wait for settings
+    await current.experiment.ready
     // update history
     current.experiment.history.update(`toggle pilot mode`)
     // toggle pilot mode
-    current.experiment.settings.params['runMode'].val = !current.experiment.settings.params['runMode'].val;
+    current.experiment.setPilotMode(!current.experiment.pilotMode)
 }
 
 
-export async function sendToRunner() {
+async function sendToRunner() {
     await openIn(current.experiment.file.file, "runner")
 }
 
+async function compileScript(target, focus=true) {
+    if (electron && !current.experiment.file.file) {
+        const saved = await file_save_as()
+        if (!saved) return
+    }
+    const file = await current.experiment.writeScript(target)
+    if (electron && file) openIn(file, "coder", focus)
+    return file
+}
 
-export async function compilePython() {
+async function runPython() {
+    if (!python) {
+        return
+    }
     // if no file, save as
-    if (current.experiment.file === undefined) {
+    if (current.experiment.file?.file === undefined) {
         await file_save_as()
-        // if cancelled save, cancel compile
-        if (current.experiment.file === undefined) {
+        // if cancelled save, cancel run
+        if (current.experiment.file?.file === undefined) {
             return
         }
     }
-    // use experiment object to write
-    let target = await current.experiment.writeScript("PsychoPy")
-    // open in Coder
-    openIn(target, "coder");
-
-    return target
-}
-
-export async function compileJS() {
-    // if no file, save as
-    if (current.experiment.file === undefined) {
-        await file_save_as()
-        // if cancelled save, cancel compile
-        if (current.experiment.file === undefined) {
-            return
-        }
-    }
-    // use experiment object to write
-    let target = await current.experiment.writeScript("PsychoJS");
-    // open in Coder
-    openIn(target, "coder");
-
-    return target
-}
-
-export async function runPython() {
+    await compileScript("PsychoPy", false)
     // send to runner
     await sendToRunner()
     // mute error popups (errors will be shown in Runner)
     current.errorPopups = false
     // run script
-    await current.experiment.runPython(true)
+    await current.experiment.runPython(false)
     // re-enable error popups
     current.errorPopups = true
 
     return true
 }
 
-export async function stopPython(executable) {
+async function stopPython(executable) {
     // cancel running
     await current.experiment.stopPython()
     // re-enable error popups
     current.errorPopups = true
 }
 
-export async function runJS() {
-    // in browser mode, compile via the official web backend and preview the
-    // WebFS outputs in a new tab
-    if (!python) {
-        // if no file, save as first (compile needs a file name)
-        if (!current.experiment.file?.file) {
-            await file_save_as()
-            if (!current.experiment.file?.file) {
-                return
-            }
+async function runJS() {
+    if (!python) return current.experiment.runJS()
+    // if no file, save as
+    if (current.experiment.file?.file === undefined) {
+        await file_save_as()
+        // if cancelled save, cancel run
+        if (current.experiment.file?.file === undefined) {
+            return
         }
-        return await current.experiment.runJS(true)
     }
-    // compile to JS
-    await compileJS()
+    await compileScript("PsychoJS", false)
     // run
     if (current.experiment.pilotMode) {
-        await current.experiment.runJS(true)
+        await current.experiment.runJS(false)
     } else {
         await window.open(`https://run.pavlovia.org/${current.project.namespace?.path}/${current.project.path}`)
     }
 }
 
-/** Views */
-export { newWindow, showWindow, showDevTools } from "$lib/utils/views.svelte"
 
-
-export var shortcuts = {
-    new: file_new,
-    open: file_open,
-    revealFolder: revealFolder,
-    save: file_save,
-    saveAs: file_save_as,
-    close: close,
-    quit: quit,
-    undo: undo,
-    redo: redo,
-    togglePiloting: togglePiloting,
-    sendToRunner: sendToRunner,
-    compilePython: compilePython,
-    runPython: runPython,
-    stopPython: stopPython,
-    compileJS: compileJS,
-    runJS: runJS,
-    showDevTools: showDevTools
+export default {
+    // show the save prompt, which calls file_new/file_open once unsaved changes are dealt with
+    new: new Callback(() => {
+        if (!current.experiment.history.past.length) return file_new()
+        prompts.NEW = true
+    }, () => saving, "new"),
+    open: new Callback(
+        () => {
+            if (!current.experiment.history.past.length) return file_open()
+            prompts.OPEN = true
+        },
+        () => saving || current.experiment.loading,
+        "open"
+    ),
+    selectFolder: new Callback(web.files.selectResourceFolder, () => Boolean(electron || current.experiment.loading)),
+    revealFolder: new Callback(
+        revealFolder,
+        () => current.experiment.file?.parent === undefined,
+        "revealFolder"
+    ),
+    save: new Callback(
+        file_save,
+        () => saving || !current.experiment.settings || current.experiment.loading ||
+            !current.experiment.valid || (!current.experiment.history.past.length && current.experiment.file.file),
+        "save"
+    ),
+    saveAs: new Callback(
+        file_save_as,
+        () => saving || !current.experiment.settings || current.experiment.loading || !current.experiment.valid,
+        "saveAs"
+    ),
+    close: new Callback(close, undefined, "close"),
+    quit: new Callback(quit, undefined, "quit"),
+    undo: new Callback(
+        undo,
+        // disabled if a dialog is open, so that Electron's native undo is used instead
+        () => Object.values(dialogsOpen).some(val => val) || !current.experiment.history.past.length,
+        "undo"
+    ),
+    redo: new Callback(
+        redo,
+        // disabled if a dialog is open, so that Electron's native redo is used instead
+        () => Object.values(dialogsOpen).some(val => val) || !current.experiment.history.future.length,
+        "redo"
+    ),
+    togglePiloting: new Callback(
+        togglePiloting,
+        () => !current.experiment?.settings,
+        "togglePiloting"
+    ),
+    sendToRunner: new Callback(
+        sendToRunner,
+        () => !electron || !current.experiment.valid || !current.experiment.file.file,
+        "sendToRunner"
+    ),
+    compilePython: new Callback(
+        () => compileScript("PsychoPy"),
+        () => !current.experiment.settings || !current.experiment.valid,
+        "compilePython"
+    ),
+    runPython: new Callback(
+        runPython,
+        () => !python || !current.experiment.valid,
+        "runPython"
+    ),
+    stopPython: new Callback(stopPython, undefined, "stopPython"),
+    compileJS: new Callback(
+        () => compileScript("PsychoJS"),
+        () => !current.experiment.settings || !current.experiment.valid,
+        "compileJS"
+    ),
+    runJS: new Callback(
+        runJS,
+        () => !current.experiment.settings || !current.experiment.valid || (electron && !current.experiment.pilotMode && !current.project),
+        "runJS"
+    ),
+    showDevTools: new Callback(showDevTools, undefined, "showDevTools"),
+    focusNextPanel: new Callback(focusNextPanel, undefined, "focusNextPanel"),
+    openFile: new Callback(openFile),
+    pasteRoutine: new Callback(pasteRoutine),
+    copyRoutine: new Callback(copyRoutine),
+    showCoder: new Callback(showCoder),
+    showRunner: new Callback(showRunner),
+    showReadme: new Callback(showReadme),
+    resetPrefs: new Callback(resetPrefs),
+    openUserFolder: new Callback(openUserFolder),
+    restartPython: new Callback(restartPython),
+    reinstallPython: new Callback(reinstallPython),
+    gotoHomepage: new Callback(gotoHomepage),
+    gotoDocumentation: new Callback(gotoDocumentation),
+    gotoForum: new Callback(gotoForum),
+    showBuilder: new Callback(showBuilder),
+    pasteComponent: new Callback(pasteComponent),
+    copyComponent: new Callback(copyComponent)
 }

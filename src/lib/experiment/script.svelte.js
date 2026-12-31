@@ -34,22 +34,26 @@ export class Script {
         }
         // mark started
         await python.output.stdout.send(
-            `--- Started ${this.file.name} ---`
+            `--- Started experiment ${this.file.name} ---`
         )
         // run script
         this.running = await python.scripts.run(
             version,
-            this.file.file,  
+            this.file.file,
             ...(this.pilotMode ? ["--pilot"] : []),
             "--prefs-json",
             await electron.paths.prefs()
         )
-        // await finished
-        await python.scripts.finished(version, this.running)
+        // wait for it to finish
+        await python.scripts.wait(version, this.running)
+        // if stopped manually, stopPython will have already marked it stopped
+        if (this.running === undefined) {
+            return
+        }
         // mark finished
         this.running = undefined
         await python.output.stdout.send(
-            `--- Finished ${this.file.name} ---`
+            `--- Finished experiment ${this.file.name} ---`
         )
     }
 
@@ -68,10 +72,11 @@ export class Script {
             console.error("Script running is not available in browser.")
             return
         }
-        // request stop from electron
-        await python.scripts.stop(version, this.running)
         // mark finished
+        let id = this.running
         this.running = undefined
+        // request stop from electron
+        await python.scripts.stop(version, id)
         await python.output.stdout.send(
             `--- Stopped experiment ${this.file.name} ---`
         )
@@ -85,13 +90,10 @@ export class Script {
         if (typeof file === "string") {
             file = parsePath(file)
         }
-        // if we were keeping track of history, clear it now
-        this.canUndo = false
-        // write content to file
-        writeFile(
-            $state.snapshot(this.file.file),
-            $state.snapshot(this.content)
-        )
+        const content = this.content
+        await writeFile(file, content)
+        this.file = file
+        if (this.content === content) this.canUndo = false
     }
 
     /**

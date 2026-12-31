@@ -1,5 +1,6 @@
 <script>
-    import { Listbook, Notebook, NotebookPage, ButtonTab } from "$lib/utils/notebook";
+    import { ListDetail, ListDetailItem } from "$lib/ui/listdetail";
+    import { Button } from "$lib/ui/button";
     import { getContext } from "svelte";
     import { python } from "$lib/globals.svelte";
     import MonitorConfigurationPanel from "./MonitorConfiguration.svelte";
@@ -24,24 +25,32 @@
     })
 </script>
 
-<Listbook>
-    {#each Object.entries(details.calibrations || {}) as [calibName, calib]}
-        <NotebookPage
+<ListDetail
+    placeholder={translate("Click on a calibration to configure it, or click 'New calibration' to add one")}
+>
+    {#each Object.entries(details.calibrations || {}) as [calibName, calib], i}
+        <ListDetailItem
             label={calibName}
+            data={calib}
             bind:selected={
                 () => monitors.selection?.calibration === calibName,
-                (evt) => monitors.selection.calibration = calibName
+                (value) => {
+                    if (value) {
+                        monitors.selection.calibration = calibName
+                    }
+                }
             }
+            initial={i===0}
         >
             {#if details.calibrations[calibName]}
                 <MonitorConfigurationPanel 
                     bind:calib={details.calibrations[calibName]}
                 />
             {/if}
-        </NotebookPage>
+        </ListDetailItem>
     {/each}
-    <ButtonTab
-        callback={async evt => {
+    <Button
+        onclick={evt => {
             // create unique name
             let name = makeUnique("calibration", Object.keys(details.calibrations))
             // create calib object
@@ -55,7 +64,10 @@
                 "gammaGrid": "[[0. 1. 1.]\n [0. 1. 1.]\n [0. 1. 1.]\n [0. 1. 1.]]"
             })
         }}
-        label="+ New calibration"
+        label={translate("New calibration")}
+        icon="/icons/btn-add.svg"
         tooltip={translate("Add a new monitor configuration")}
+        small
+        horizontal
     />
-</Listbook>
+</ListDetail>

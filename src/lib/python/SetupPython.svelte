@@ -1,9 +1,9 @@
 <script>
-    import { Button } from "$lib/utils/buttons";
-    import { Icon } from "$lib/utils/icons";
-    import { MessageArray, Message } from "$lib/utils/message";
-    import { MessageDialog } from "$lib/utils/dialog";
-    import { CodeOutput } from "$lib/utils/code";
+    import { Button } from "$lib/ui/button";
+    import { Icon } from "$lib/ui/icon";
+    import { MessageArray, Message } from "$lib/ui/message";
+    import { MessageDialog, DialogButton } from "$lib/ui/dialog";
+    import { CodeOutput } from "$lib/ui/code";
     import { marked } from "marked";
     import { status } from "./globals.svelte.js";
     import { setupPython } from "./functions.svelte.js";
@@ -11,9 +11,15 @@
     import { translate } from "$lib/translation";
     import ChooseDirectory from "./ChooseDirectory.svelte";
     import { prefs } from "$lib/preferences.svelte.js";
-    
+    import { onMount } from "svelte";
+
     // setup logging to app
-    electron.windows.listen("uv", (evt, message) => status.logs += `${message}\n`)
+    onMount(
+        () => electron.windows.listen(
+            "uv", 
+            (evt, message) => status.logs += `${message}\n`
+        )
+    )
     // setup on initial load
     $effect(() => {
         if (prefs.params.environmentsFolder.val) {
@@ -50,7 +56,7 @@
         {/await}
     {:catch err}
         <div class=message>
-            Failed setup: {err}
+            {translate("Failed setup: {}").replace("{}", err)}
             <Button
                 label={translate("Try again?")}
                 icon="/icons/btn-refresh.svg"
@@ -63,12 +69,7 @@
 
 <MessageDialog
     bind:shown={status.dlg.shown}
-    buttons={{
-        OK: evt => {}
-    }}
-    buttonsDisabled={{
-        OK: status.dlg.busy
-    }}
+    data-testid=setup-python-dlg
 >
     {@html marked(status.dlg.message || "")}
     <p>
@@ -78,11 +79,22 @@
         <CodeOutput bind:value={status.logs} />
     </div>
     {#await status.ready.promise then ready}
-        <div class=finished-msg>
+        <div 
+            class=finished-msg
+            data-testid=setup-python-message
+            data-status=success
+            data-logs={status.logs}
+        >
             {translate("Install completed successfully, you can safely close this window.")}
         </div>
     {:catch err}
-        <div class=finished-msg style:color=var(--red)>
+        <div 
+            class=finished-msg 
+            style:color=var(--red)
+            data-testid=setup-python-message
+            data-status=fail
+            data-logs={status.logs}
+        >
             <Icon 
                 src="/icons/sym-error.svg"
                 size=1rem
@@ -91,18 +103,25 @@
         </div>
         
         <Button
-            label="Try again?"
+            label={translate("Try again?")}
             icon="/icons/btn-refresh.svg"
             onclick={evt => setupPython()}
             horizontal
         />
     {/await}
+    {#snippet buttons()}
+        <DialogButton
+            action=OK
+            disabled={status.dlg.busy}
+        />
+    {/snippet}
 </MessageDialog>
 
 <style>
     .output-container {
         overflow-y: auto;
         height: 20rem;
+        min-width: 55rem;
         background-color: var(--base);
         border: 1px solid var(--overlay);
         border-radius: .5rem;

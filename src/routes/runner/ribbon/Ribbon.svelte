@@ -1,22 +1,12 @@
 <script>
-    import {
-        // file
-        fileNew,
-        fileOpen,
-        fileSave,
-        fileSaveAs,
-        // view
-        showWindow,
-    } from '../callbacks.svelte.js'
+    import callbacks from '../callbacks.svelte.js';
     
     import Menu from "./Menu.svelte";
-    import { Ribbon, RibbonSection, RibbonGap } from '$lib/utils/ribbon';
+    import { Ribbon, RibbonSection, RibbonGap } from '$lib/ui/ribbon';
     import { getContext } from "svelte";
     import { electron, python } from "$lib/globals.svelte.js";
-    import { IconButton, SwitchButton } from '$lib/utils/buttons';
+    import { Button, SwitchButton } from '$lib/ui/button';
     import { UserCtrl } from '$lib/pavlovia';
-    import { Experiment } from "$lib/experiment";
-    import { openIn } from "$lib/utils/views.svelte";
     import { translate } from "$lib/translation";
 
     let current = getContext("current");
@@ -38,34 +28,39 @@
         bind:shown={show.menu} 
     />
     
-    <RibbonSection label=File icon="/icons/rbn-file.svg">
-        <IconButton 
+    <RibbonSection label={translate("File")} icon="/icons/rbn-file.svg">
+        <Button
             icon="/icons/btn-new.svg" 
-            label={translate("New configuration")} 
-            onclick={(evt) => fileNew()} 
-            borderless
+            tooltip={translate("New configuration")} 
+            action="new"
+            ghost
+            tight
         />
-        <IconButton 
+        <Button
             icon="/icons/btn-open.svg" 
-            label={translate("Open configuration")} 
-            onclick={(evt) => fileOpen(true).catch(err => console.error(err))} 
-            borderless
+            tooltip={translate("Open configuration")} 
+            action="openConfiguration"
+            disabled={callbacks.open.disabled}
+            ghost
+            tight
         />
-        <IconButton 
+        <Button
             icon="/icons/btn-save.svg" 
-            label={translate("Save configuration")} 
-            onclick={fileSave}
-            borderless
+            tooltip={translate("Save configuration")} 
+            action="save"
+            ghost
+            tight
         />
-        <IconButton 
+        <Button
             icon="/icons/btn-saveas.svg" 
-            label={translate("Save configuration as")}
-            onclick={fileSaveAs} 
-            borderless
+            tooltip={translate("Save configuration as")}
+            action="saveAs"
+            ghost
+            tight
         />
     </RibbonSection>
 
-    <RibbonSection label=Selection icon="/icons/rbn-experiment.svg">
+    <RibbonSection label={translate("Selection")} icon="/icons/rbn-experiment.svg">
         <SwitchButton 
             labels={["Pilot", "Run"]} 
             tooltip={current.runlist[current.selection]?.pilotMode ? translate("Experiment will run in pilot mode") : translate("Experiment will run in run mode")}
@@ -73,43 +68,40 @@
                 () => !current.runlist[current.selection]?.pilotMode,
                 (value) => current.runlist[current.selection]?.setPilotMode(!value)
             } 
-            disabled={current.selection === undefined}
+            disabled={callbacks.togglePiloting.disabled}
         />
-        <IconButton 
+        <Button
             icon="/icons/btn-send{current.runlist[current.selection]?.file.ext === ".psyexp" ? "builder" : "coder"}.svg" 
-            label={current.runlist[current.selection]?.file.ext === ".psyexp" ? translate("Open selection in Builder") : translate("Open selection in Coder")}
-            onclick={evt => openIn(
-                current.runlist[current.selection]?.file.file, 
-                current.runlist[current.selection]?.file.ext === ".psyexp" ? "builder" : "coder"
-            )} 
-            borderless
-            disabled={!current.runlist[current.selection]}
+            tooltip={current.runlist[current.selection]?.file.ext === ".psyexp" ? translate("Open selection in Builder") : translate("Open selection in Coder")}
+            action="openSelection"
+            ghost
+            tight
         />
     </RibbonSection>
 
     {#if python?.ready}
-        <RibbonSection label=Run icon="/icons/btn-runpy.svg">
-            <IconButton 
+        <RibbonSection label={translate("Run")} icon="/icons/btn-runpy.svg">
+            <Button
                 icon="/icons/btn-{current.runlist[current.selection]?.pilotMode ? "pilot" : "run"}py.svg" 
-                label={current.runlist[current.selection]?.pilotMode ? translate("Pilot experiment locally") : translate("Run experiment locally")}
-                onclick={evt => current.runlist[current.selection]?.runPython()}
-                disabled={current.selection === undefined}
+                tooltip={current.runlist[current.selection]?.pilotMode ? translate("Pilot experiment locally") : translate("Run experiment locally")}
+                action="runPython"
                 bind:awaiting={current.awaiting.runpy}
-                cancel={python.scripts.stop}
-                borderless
+                cancel={callbacks.stopPython.fcn}
+                ghost
+                tight
             />
-            <IconButton 
+            <Button
                 icon="/icons/btn-{current.runlist[current.selection]?.pilotMode ? "pilot" : "run"}js.svg" 
-                label={current.runlist[current.selection]?.pilotMode ? translate("Pilot experiment in browser") : translate("Run experiment in browser")} 
-                onclick={(evt) => current.runlist[current.selection]?.runJS()}
-                disabled={current.selection === undefined || !(current.runlist[current.selection] instanceof Experiment)}
+                tooltip={current.runlist[current.selection]?.pilotMode ? translate("Pilot experiment in browser") : translate("Run experiment in browser")} 
+                action="runJS"
                 bind:awaiting={current.awaiting.runjs}
-                borderless
+                ghost
+                tight
             />
         </RibbonSection>
     {/if}
 
-    <RibbonSection label=Pavlovia icon="/icons/rbn-pavlovia.svg">
+    <RibbonSection label={translate("Pavlovia")} icon="/icons/rbn-pavlovia.svg">
         <div class=padded>
             <UserCtrl />
         </div>
@@ -117,26 +109,29 @@
 
     <RibbonGap></RibbonGap>
 
-    <RibbonSection label=Views icon="/icons/rbn-windows.svg">
-        <IconButton 
+    <RibbonSection label={translate("Views")} icon="/icons/rbn-windows.svg">
+        <Button
             icon="/icons/btn-builder.svg" 
-            label={translate("Builder view")} 
-            onclick={(evt) => showWindow("builder")} 
-            borderless
+            tooltip={translate("Builder view")} 
+            action="showBuilder"
+            ghost
+            tight
         />
-        <IconButton 
+        <Button
             icon="/icons/btn-coder.svg" 
-            label={translate("Coder view")} 
-            onclick={(evt) => showWindow("coder")} 
-            borderless
+            tooltip={translate("Coder view")} 
+            action="showCoder"
+            ghost
+            tight
         />
         {#if electron}
-            <IconButton 
+            <Button
                 icon="/icons/btn-runner.svg" 
-                label={translate("Runner view")} 
-                onclick={(evt) => showWindow("runner")} 
-                borderless
+                tooltip={translate("Runner view")} 
+                action="showRunner"
                 disabled
+                ghost
+                tight
             />
         {/if}
     </RibbonSection>

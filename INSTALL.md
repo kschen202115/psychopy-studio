@@ -1,40 +1,27 @@
-# To install a dev environment
+# Desktop development
 
-Install Node.js:
-https://nodejs.org/en/download/
+Install Node.js 22 or 24 and npm. From the repository root run
 
-Then, in command line, call:
-```
-npm install
-```
-and on subsequent iterations:
-```
+```sh
 npm ci
-```
-
-# To run
-
-In command line, call:
-
-```
 npm run electron:start
 ```
 
-On your first time running, the app will take a long time to start as it's installing Python. You should get updates on this in the terminal.
+The first launch sets up a Python environment. Allow time for the download
+and installation to complete.
 
+## Tests
 
-# To create installer
+`npm test` runs the Electron Playwright suite using a separate
+`psychopy4.tests` profile. For a fresh test profile, the CI workflow uses
+`PSYCHOPY_TEST_CLEAN=1`. That flag clears the test profile and reinstalls
+its Python environment.
 
-In command line, run this ON WINDOWS: 
+## Packaging
 
-```
-npm run build:complete
-```
+`npm run build` builds the Svelte UI and invokes electron-builder.
+See the platform targets and signing settings in [package.json](package.json).
+The output directory is `out/`.
 
-or run this ON MACOS: 
-
-```
-npm run electron:make
-```
-
-This will run the installer and package the app to the "out" folder. Installer will be in out/releases
+For the static browser build and Chrome tests, see [README.md](README.md)
+or [WEB.md](WEB.md).

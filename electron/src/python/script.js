@@ -11,50 +11,53 @@ export class PythonScript {
         // store file and args
         this.file = file
         this.args = args
+        // unique id to refer to this script by
+        this.id = randomUUID()
         // populated upon start
         this.process = undefined
-        // generate random id
-        this.id = randomUUID()
-        // setup completion promises
-        this.started = Promise.withResolvers()
-        this.started.promise.finally(
-            evt => {
-                output("stdout", "---")
-                output("stdout", `Running ${this.file}...`)
-                this.venv.scripts[this.id] = this
-            }
-        )
-        this.finished = Promise.withResolvers()
-        this.finished.promise.then(
-            evt => output("stdout", `Finished running ${this.file}`)
-        ).catch(
-            err => output("stderr", `Failed to run ${file}: ${err.message}`)
-        ).finally(
-            evt => {
-                delete this.venv.shells[this.id]
-                output("stdout", "---")
-            }
-        )
+        this.finished = undefined
     }
 
+    /**
+     * Start running this script, without waiting for it to finish.
+     *
+     * @returns {string} ID of this script, which can be used to wait for or stop it
+     */
     start() {
+        // setup promise to track progress
+        this.finished = Promise.withResolvers()
         // split file into name and dir
         let folder = path.dirname(this.file)
         let file = path.basename(this.file)
         // execute asynchronously
         this.process = proc.spawn(
             this.venv.executable, 
-            [file, ...this.args], 
+            ["-u", file, ...this.args], 
             {cwd: folder}
         )
-        // log start
-        this.started.resolve()
         // pass output to front end
         this.process.stdout.on("data", evt => output("stdout", evt))
         this.process.stderr.on("data", evt => output("stderr", evt))
         // await completion/error
         this.process.on("exit", (code, signal) => this.finished.resolve([code, signal]))
         this.process.on("error", err => this.finished.reject(err))
+        // register with venv so it can be found (and killed on quit)
+        this.venv.scripts[this.id] = this
+        // deregister once done
+        this.finished.promise.finally(() => {
+            delete this.venv.scripts[this.id]
+        }).catch(() => {})
+
+        return this.id
+    }
+
+    /**
+     * Wait for this script to finish.
+     *
+     * @returns {Array} Exit code and signal of the process
+     */
+    async wait() {
+        return await this.finished.promise
     }
 
     stop() {

@@ -2,25 +2,38 @@ const path = require('node:path');
 const fs = require("fs");
 const proc = require("child_process");
 const { app, dialog, BrowserWindow, ipcMain, shell } = require('electron');
+const { appVersion, isDev, isTest } = require('./tools/version.js');
+
+// if running in a test, redirect appData so tests don't touch the user's folder
+if (isTest) {
+  app.setPath("appData", path.join(app.getPath("appData"), "psychopy4.tests"))
+  // if test specifies a clean run, delete the user folder to all prefs revert to default and Python reinstalls
+  if (process.env.PSYCHOPY_TEST_CLEAN === "1") {
+    fs.rmSync(app.getPath("appData"), { recursive: true, force: true })
+  }
+}
 
 // make sure psychopy4 folder exists before importing subpackages
 if (!fs.existsSync(path.join(app.getPath("appData"), "psychopy4"))) {
   fs.mkdirSync(
-    path.join(app.getPath("appData"), "psychopy4")
+    path.join(app.getPath("appData"), "psychopy4"),
+    { recursive: true }
   )
 }
 
 const { handlers: pythonHandlers } = require("./python");
-const { handlers: gitHandlers } = require("./git.js")
-const logging = require("./logging.js");
-const { UsageReport } = require("./usage.js");
-const { favicon } = require("./resources.js");
-const { appVersion, isDev } = require('./version.js');
-const { handlers: stateHandlers, lastState, newFrame, updateFrame, saveState } = require('./state.js');
-const { windows, newWindow, setMenu } = require("./frames.js");
+const { handlers: gitHandlers } = require("./tools/git.js");
+const { handlers: filesHandlers } = require("./files.js");
+const logging = require("./tools/logging.js");
+const { UsageReport } = require("./tools/usage.js");
+const { favicon, splash } = require("./resources/index.js");
+const { handlers: stateHandlers, lastState, newFrame, updateFrame, saveState } = require('./tools/state.js');
+const { windows, newWindow, setMenu, navigateTo } = require("./frames.js");
 const { details: svelte, startSvelte } = require("./svelte.js");
-const { prefs, prefsFile } = require("./preferences.js");
+const { prefs, prefsFile } = require("./tools/preferences.js");
+const { requestKeyboardAccess, hasKeyboardAccess } = require("./tools/system.js");
 const { default: test } = require('node:test');
+const { parseArgs } = require("node:util");
 
 // get a single-instance lock
 const lock = app.requestSingleInstanceLock()
@@ -30,6 +43,22 @@ app.setPath("userData", path.join(app.getPath("appData"), "psychopy4", ".node"))
 
 // setup a clipboard
 clipboard = undefined
+
+// parse calling arguments
+const argv = parseArgs({
+  // skip the executable (and the script path, when running unpackaged)
+  args: process.argv.slice(isDev ? 2 : 1),
+  options: {
+    builder: { type: "boolean", short: "b" },
+    coder: { type: "boolean", short: "c" },
+    runner: { type: "boolean", short: "r" },
+    "no-splash": { type: "boolean" },
+  },
+  // allow a file path to be passed without a flag
+  allowPositionals: true,
+  // don't throw on flags we don't define (Electron/Chromium/OS may add their own)
+  strict: false,
+});
 
 // send usage stats
 let usageReport = new UsageReport()
@@ -41,9 +70,9 @@ function onFileOpen(evt, file) {
     // do nothing if no file
     return
   }
-  if (file.startsWith("pavlovia://")) {
-    params = file.match(/pavlovia\:\/\/(?<group>.*?)\/(?<name>.*?)$/).groups
-    newWindow(`runner?projectOpen=${params.group}/${params.name}`, true, false, [800, 600])
+  if (file.startsWith("psychopy-studio://")) {
+    params = file.match(/psychopy-studio\:\/\/(?<group>.*?)\/(?<name>.*?)$/).groups
+    newWindow(`runner?projectOpen=${params.group}/${params.name}`, true, false)
   } else if (file.endsWith(".psyexp")) {
     // open psyexp in Builder
     newWindow(`builder?fileOpen=${file}`, true, false)
@@ -52,7 +81,7 @@ function onFileOpen(evt, file) {
     newWindow(`runner?fileOpen=${file}`, true, false)
   } else {
     // log anything else and leave default
-    logging.error(`Requested file is not a PsychoPy file (.psyexp or .psyrun): ${process.argv[1]}`)
+    logging.error(`Requested file is not a PsychoPy file (.psyexp or .psyrun): ${file}`)
   }
 }
 app.on("open-file", onFileOpen)
@@ -60,10 +89,10 @@ app.on("open-file", onFileOpen)
 // mark self as default opener for URI links
 if (process.defaultApp) {
   if (process.argv.length >= 2) {
-    app.setAsDefaultProtocolClient('pavlovia', process.execPath, [path.resolve(process.argv[1])])
+    app.setAsDefaultProtocolClient('psychopy-studio', process.execPath, [path.resolve(process.argv[1])])
   }
 } else {
-  app.setAsDefaultProtocolClient('pavlovia')
+  app.setAsDefaultProtocolClient('psychopy-studio')
 }
 // handle when a second instance is created via URI
 if (!lock) {
@@ -87,30 +116,30 @@ const createWindow = () => {
   }
   // mark started
   started = true
+  // should we show a splash window? (off if disabled in prefs, launched with --no-splash, or running the test suite)
+  let showSplash = prefs.params?.showSplash?.val !== "False" && !argv.values['no-splash'] && !isTest
   // create splash
-  windows.splash = new BrowserWindow({
-    icon: favicon,
-    title: "PsychoPy Studio",
-    width: 720,
-    height: 400,
-    show: false,
-    transparent: true,
-    frame: false,
-    alwaysOnTop: true
-  });
-  windows.splash.loadFile(path.join(__dirname, 'splash.html'));
-  windows.splash.center();
-  if (prefs.params?.showSplash?.val !== "False") {
-    // only show if requested via prefs
+  if (showSplash) {
+    windows.splash = new BrowserWindow({
+      icon: favicon,
+      title: "PsychoPy Studio",
+      width: 720,
+      height: 400,
+      show: false,
+      transparent: true,
+      frame: false,
+      alwaysOnTop: true
+    });
+    windows.splash.loadFile(splash);
+    windows.splash.center();
     windows.splash.show();
   }
-
   // start svelte
   let startedSvelte = startSvelte()
   // start timers so that we have a min time to show the splash and a max time to stop waiting for Svelte
   let mintime = new Promise((resolve, reject) => setTimeout(
     resolve, 
-    prefs.params?.showSplash?.val !== "False" ? 1000 : 0)
+    showSplash ? 1000 : 0)
   );
   let maxtime = new Promise((resolve, reject) => setTimeout(
     resolve, 
@@ -146,23 +175,28 @@ function startingWindows() {
     targets = ["builder"]
   }
   // if given a launch arg, ignore prefs
-  if ( ["--builder", "-b"].includes(process.argv[isDev ? 2 : 1]) ) {
+  if ( argv.values.builder ) {
     targets = ["builder"]
-  } else if ( ["--coder", "-c"].includes(process.argv[isDev ? 2 : 1]) ) {
+  } else if ( argv.values.coder ) {
     targets = ["coder"]
-  } else if ( ["--runner", "-r"].includes(process.argv[isDev ? 2 : 1]) ) {
+  } else if ( argv.values.runner ) {
     targets = ["runner"]
-  } else if (process.argv[isDev ? 2 : 1] && process.platform === "win32") {
+  } else if (argv.positionals.length) {
     // if on windows, file to open may have been passed via args
-    onFileOpen(undefined, process.argv[isDev ? 2 : 1])
+    argv.positionals.forEach(
+      file => onFileOpen(undefined, file)
+    )
     return
   }
   // open starting windows
   for (let target of targets) {
-    // get previous states for this target
-    let states = Object.values(lastState.frames).filter(
-      item => item.view === target
-    )
+    // get previous states for this target, if not testing
+    let states = []
+    if (!isTest) {
+      states = Object.values(lastState.frames).filter(
+        item => item.view === target
+      )
+    }
     // if no previous states, make a fresh one
     if (!states.length) {
       states.push({
@@ -227,7 +261,7 @@ process.on('SIGTERM', app.quit);
 // save app state before closing windows on quit
 app.on("before-quit", (evt, code) => saveState());
 // make sure the Svelte process is killed on exit
-app.on("quit", (evt, code) => svelte.process?.kill?.(0));
+app.on("quit", (evt, code) => svelte.process?.kill?.());
 
 
 /* handlers which can be invoked by electron */
@@ -242,7 +276,9 @@ const handlers = {
         id => String(windows[id].webContents.getURL()).includes(target)
       )),
       send: ipcMain.handle("electron.windows.send", (evt, id, tag, data) => windows[id].webContents.send(tag, data)),
+      navigate: ipcMain.handle("electron.windows.navigate", async (evt, file, element) => await navigateTo(file, element)),
       focus: ipcMain.handle("electron.windows.focus", (evt, id) => windows[id || evt.sender.id].focus()),
+      flash: ipcMain.handle("electron.windows.flash", (evt, id) => windows[id || evt.sender.id].requestAttention(true)),
       devtools: ipcMain.handle("electron.windows.devtools", (evt, id) => windows[id || evt.sender.id].openDevTools()),
       close: ipcMain.handle("electron.windows.close", (evt, id) => windows[id || evt.sender.id].close()),
       hideMenu: ipcMain.handle("electron.windows.hideMenu", (evt) => windows[evt.sender.id].removeMenu()),
@@ -259,33 +295,18 @@ const handlers = {
         projects: ipcMain.handle("electron.paths.pavlovia.projects", (evt) => path.join(app.getPath("appData"), "psychopy4", "pavlovia", "projects.json")),
       }
     },
-    files: {
-      load: ipcMain.handle("electron.files.load", (evt, file) => fs.readFileSync(file, { encoding: 'utf8' })),
-      save: ipcMain.handle("electron.files.save", (evt, file, content) => fs.writeFileSync(file, content, { encoding: 'utf8', mode: 0o777 })),
-      exists: ipcMain.handle("electron.files.exists", (evt, file) => fs.existsSync(file)),
-      stat: ipcMain.handle("electron.files.stat", (evt, file) => {
-        let stat = fs.statSync(file)
-        return Object.assign({
-          isDirectory: stat.isDirectory(),
-          isFile: stat.isFile()
-        }, stat)
-      }),
-      mkdir: ipcMain.handle("electron.files.mkdir", (evt, path, recursive = true) => fs.mkdirSync(path, { recursive: recursive })),
-      openDialog: ipcMain.handle("electron.files.openDialog", (evt, options) => dialog.showOpenDialogSync(windows[evt.sender.id], options)),
-      saveDialog: ipcMain.handle("electron.files.saveDialog", (evt, options) => dialog.showSaveDialogSync(windows[evt.sender.id], options)),
-      scandir: ipcMain.handle("electron.files.scandir", (evt, root, recursive) => fs.readdirSync(root, { recursive: recursive }).sort(
-        (a, b) => fs.statSync(path.join(root, b)).isDirectory() - fs.statSync(path.join(root, a)).isDirectory()
-      )),
-      showItemInFolder: ipcMain.handle("electron.files.showItemInFolder", (evt, folder) => shell.showItemInFolder(folder)),
-      openPath: ipcMain.handle("electron.files.openPath", (evt, path) => shell.openPath(path)),
-      openExternal: ipcMain.handle("electron.files.openExternal", (evt, url) => shell.openExternal(url))
-    },
+    files: filesHandlers,
     clipboard: {
       get: ipcMain.handle("electron.clipboard.get", (evt) => clipboard),
       set: ipcMain.handle("electron.clipboard.set", (evt, value) => clipboard = value)
     },
+    system: {
+      requestKeyboardAccess: ipcMain.handle("electron.system.requestKeyboardAccess", async (evt) => await requestKeyboardAccess()),
+      hasKeyboardAccess: ipcMain.handle("electron.system.hasKeyboardAccess", async (evt) => await hasKeyboardAccess())
+    },
     version: ipcMain.handle("electron.version", (evt) => appVersion),
     platform: ipcMain.handle("electron.platform", (evt) => process.platform),
+    isTest: ipcMain.handle("electron.isTest", (evt) => isTest),
     quit: ipcMain.handle("electron.quit", (evt) => app.quit())
   },
   python: pythonHandlers,

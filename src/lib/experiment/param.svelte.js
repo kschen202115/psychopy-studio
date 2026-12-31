@@ -31,6 +31,7 @@ export class Param {
         // start off true with no warning
         let output = {
             value: true,
+            data: {},
             warning: undefined
         };
         // iterate through validators
@@ -41,6 +42,9 @@ export class Param {
                 // run validation
                 validator.validate(this, output);
             } catch (err) {
+                // show error without crashing
+                console.error(err)
+                // indicate an error in validation
                 return {
                     value: false,
                     warning: "Error validating parameter"
@@ -77,7 +81,10 @@ export class Param {
             shown: [],
             enabled: []
         };
+        // other params in the same object (Component, Routine, etc.)
         this.siblings = {};
+        // other information which may be relevant to live updating this param's control (e.g. device profile)
+        this.context = {};
     }
 
     /**
@@ -189,6 +196,28 @@ export class Param {
         return param;
     }
 
+    /**
+     * Does this Param match a given other Param or profile?
+     * 
+     * @param {Param|object} other Either a Param to compare against, or a JSON object obtained via Param.toJSON()
+     */
+    matches(other) {
+        // if type is wrong, it certainly doesn't match
+        if (typeof other !== "object" || other === null) {
+            return false
+        }
+        // if given a Param, serialize it
+        if (other instanceof Param) {
+            other = other.toJSON()
+        }
+        // serialize this object
+        let profile = this.toJSON()
+        // compare name, updates and val
+        return ["name", "updates", "val"].every(
+            key => profile[key] === other[key]
+        )
+    }
+
     copy() {
         // create new param
         let dupe = new Param(this.name);
@@ -202,16 +231,21 @@ export class Param {
 }
 export class HasParams {
 
-    /** @attribute @type {String} Tag describing what kind of element this is (e.g. ImageComponent) */
+    /** 
+     * @type {String} Unique identifier for this element
+     */
+    id = crypto.randomUUID();
+
+    /** @type {String} Tag describing what kind of element this is (e.g. ImageComponent) */
     tag = undefined;
 
-    /** @attribute @type {String|undefined} Name of the plugin (if any) which this element comes from */
+    /** @type {String|undefined} Name of the plugin (if any) which this element comes from */
     plugin = undefined;
 
-    /** @attribute @type {Experiment} Experiment this element belongs to */
+    /** @type {Experiment} Experiment this element belongs to */
     exp = undefined;
 
-    /** @attribute @type {Array} Names of known legacy params to ignore */
+    /** @type {Array} Names of known legacy params to ignore */
     legacyParams = [];
 
     /**
@@ -236,6 +270,20 @@ export class HasParams {
      * Whether this element is disabled
      */
     disabled = $derived(this.params['disabled'] && [true, "true", "True"].includes(this.params['disabled'].val));
+
+    /**
+     * Any alerts on this element
+     */
+    alerts = $derived(this.exp?.alerts?.filterFor?.(this) || [])
+
+    /**
+     * Whether all of this element's parameters are valid
+     */
+    valid = $derived(
+        Object.values(this.params).every(
+            param => param.valid.value
+        )
+    );
 
     /**
      * This object's parameters, sorted by category
@@ -303,28 +351,31 @@ export class HasParams {
         this.reset();
     }
 
-    restore = {
+    restore = $state({
         point: undefined,
         set: () => {
-            // update history (components own an exp ref, routine settings reach it via their routine)
-            let exp = this.exp ?? this.routine?.exp;
-            if (exp) {
-                exp.history.update(`edit ${this.name}`);
+            // update history
+            if (this.exp) {
+                this.exp.history.update(`edit ${this.name}`);
+            }
+            // abort here if changes aren't valid
+            if (!this.valid) {
+                return
             }
             // set restore point
-            this.restore.mark();
-        },
-        mark: () => {
-            // set restore point without recording history (i.e. after changes were applied,
-            // so the pre-change history entry stays on top for undo)
             this.restore.point = this.toJSON();
         },
         apply: () => {
-            // restore backup to clear changes; the history entry from set() now matches the
-            // present state again, so undo will skip it
-            this.fromJSON(this.restore.point);
+            // restore backup to clear changes (if there is one, there won't be if set was called while invalid)
+            if (this.restore.point !== undefined) {
+                this.fromJSON(this.restore.point);
+            }
+            // remove last entry from experiment history
+            if (this.exp) {
+                this.exp.history.past.pop();
+            }
         }
-    };
+    });
 
     /**
      * Reset this elements parameters to a template
@@ -332,19 +383,19 @@ export class HasParams {
     reset() {
         // get template
         let template;
-        if (this.tag in profiles.components) {
-            template = profiles.components[this.tag];
-        } else if (this.tag in profiles.loops) {
-            template = profiles.loops[this.tag];
-        } else if (this.tag in profiles.devices) {
-            template = profiles.devices[this.tag];
+        if (this.tag in profiles.components.value) {
+            template = profiles.components.value[this.tag];
+        } else if (this.tag in profiles.loops.value) {
+            template = profiles.loops.value[this.tag];
+        } else if (this.tag in profiles.devices.value) {
+            template = profiles.devices.value[this.tag];
         } else if (this.tag === "Preferences") {
-            template = profiles.preferences;
+            template = profiles.preferences.value;
         } else {
             console.warn(
                 `Failed to find template for ${this.tag}, reverting to UnknownComponent`
             );
-            template = profiles.components["UnknownComponent"];
+            template = profiles.components.value["UnknownComponent"];
         }
         // set class
         this.__class__ = template?.__class__;
@@ -352,6 +403,10 @@ export class HasParams {
         this.iconSVG = template.iconSVG || template.iconFile;
         // set plugin
         this.plugin = template.plugin;
+        // set tooltip
+        this.tooltip = template.tooltip;
+        // set help link
+        this.helpLink = template.helpLink;
         // set legacy params
         this.legacyParams = template.legacyParams || [];
         // clear params
@@ -366,9 +421,16 @@ export class HasParams {
             this.params[name].siblings = this.params;
             // set attributes
             for (let [key, val] of Object.entries(profile)) {
-                this.params[name][key] = val;
+                this.params[name][key] = $state.snapshot(val);
             }
         }
+    }
+
+    /**
+     * Give this element a new id, e.g. when it's been created as a copy of another element
+     */
+    regenerateIds() {
+        this.id = crypto.randomUUID();
     }
 
     /**
@@ -409,10 +471,14 @@ export class HasParams {
                 );
             }
             for (let val of targets) {
+                // convert val and term to string
+                val = String(val)
+                let original = String(val)
+                searchTerm = String(searchTerm)
                 // if ignoring case, convert val and term to lowercase
                 if (!caseSensitive) {
-                    val = String(val).toLowerCase();
-                    searchTerm = String(searchTerm).toLowerCase();
+                    val = val.toLowerCase();
+                    searchTerm = searchTerm.toLowerCase();
                 }
                 // placeholders for match details
                 let found = {
@@ -445,28 +511,15 @@ export class HasParams {
                     let match = {
                         breadcrumbs: {},
                         text: {
-                            before: val.slice(0, found.index),
-                            text: found.text,
-                            after: val.slice(found.index + found.text.length)
+                            before: original.slice(0, found.index),
+                            text: original.slice(found.index, found.index + found.text.length),
+                            after: original.slice(found.index + found.text.length)
                         }
                     };
                     // add breadcrumbs
-                    if (this.constructor.name === "Component") {
-                        match.breadcrumbs = {
-                            param: param,
-                            component: this,
-                            routine: this.routine
-                        };
-                    } else if (this.constructor.name === "StandaloneRoutine") {
-                        match.breadcrumbs = {
-                            param: param,
-                            routine: this
-                        };
-                    } else if (this.constructor.name === "LoopInitiator") {
-                        match.breadcrumbs = {
-                            param: param,
-                            loop: this
-                        };
+                    match.breadcrumbs = {
+                        param: param,
+                        ...this.breadcrumbs
                     }
                     // add to results
                     results.push(match);
@@ -475,6 +528,15 @@ export class HasParams {
         }
 
         return results;
+    }
+    
+    /**
+     * Get search breadcrumbs for this element. Subclasses of HasParams should overload this.
+     * 
+     * @returns {object|undefined} Parameters for this object's breadcrumbs
+     */
+    get breadcrumbs() {
+        return {}
     }
 
     /**
@@ -530,6 +592,7 @@ export class HasParams {
     toJSON() {
         // make node with basic attributes
         let node = {
+            id: this.id,
             tag: this.tag,
             plugin: this.plugin,
             __class__: this.__class__,
@@ -549,6 +612,10 @@ export class HasParams {
      * @param {Object} node JSON object representing this element
      */
     fromJSON(node) {
+        // keep id (if there is one)
+        if (node.id) {
+            this.id = node.id;
+        }
         // set plugin and tag
         this.tag = node.tag;
         this.plugin = node.plugin;

@@ -1,8 +1,8 @@
 <script>
     import { electron, python } from "$lib/globals.svelte";
     import { newWindow } from "$lib/utils/views.svelte";
-    import { Button } from "$lib/utils/buttons";
-    import { Icon } from "$lib/utils/icons";
+    import { Button } from "$lib/ui/button";
+    import { Icon } from "$lib/ui/icon";
     import { asset } from "$app/paths";
     import Theme from "$lib/utils/Theme.svelte";
     import { translate } from "$lib/translation";
@@ -15,7 +15,7 @@
     <nav>
         <button 
             class=view
-            aria-label="builder"
+            aria-label={translate("Builder")}
             onclick={evt => newWindow("builder")}
         >
             <h3>{translate("Builder")}</h3>
@@ -27,7 +27,7 @@
         </button>
         <button 
             class=view
-            aria-label="coder"
+            aria-label={translate("Coder")}
             onclick={evt => newWindow("coder")}
         >
             <h3>{translate("Coder")}</h3>
@@ -40,7 +40,7 @@
         {#if electron}
             <button 
                 class=view
-                aria-label="runner"
+                aria-label={translate("Runner")}
                 onclick={evt => newWindow("runner")}
             >
                 <h3>{translate("Runner")}</h3>

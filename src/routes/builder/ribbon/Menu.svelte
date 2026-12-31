@@ -1,46 +1,20 @@
 <script>
     import { getContext } from "svelte";
-    import { Menu, MenuItem, MenuSeparator, SubMenu } from '$lib/utils/menu/frameMenu';
+    import { Menu, MenuItem, MenuSeparator, SubMenu } from '$lib/ui/menu/frameMenu';
+    import { dialogsOpen } from "$lib/ui/dialog";
     import PrefsDialog from '$lib/dialogs/preferences/PrefsDialog.svelte';
-    import ParamsDialog from "$lib/paramCtrls/ParamsDialog.svelte";
     import { FindDialog } from "$lib/dialogs/find";
     import { BugReportDlg } from "$lib/dialogs/bugReport";
-    import { prefs } from "$lib/preferences.svelte"; 
-    import { electron, python } from "$lib/globals.svelte";
+    import { electron, python, git } from "$lib/globals.svelte";
+    import { status } from "$lib/python";
     import { DeviceManagerDialog } from "$lib/dialogs/deviceManager/index.js";
-    import { PluginManagerDlg, PsychoPyBranchDlg } from "$lib/dialogs/pluginManager";
-    import { setupPython } from "$lib/python";
-    import { Version } from "$lib/utils/versions";
+    import { PluginManagerDlg, PsychoPyBranchDlg } from "$lib/dialogs/environmentManager";
+    import { BrowseDemosDlg } from "$lib/pavlovia/demos";
+    import { SearchProjectsDlg } from "$lib/pavlovia/search";
+    import { projectsLoaded, openProject } from "$lib/pavlovia/utils.svelte";
+    import semver from "semver";
     import { translate } from "$lib/translation";
 
-    import {
-        // file
-        file_new,
-        file_open,
-        file_save,
-        file_save_as,
-        revealFolder,
-        close,
-        quit,
-        // edit
-        undo,
-        redo,
-        // view
-        newWindow,
-        showWindow,
-        showDevTools,
-        // experiment
-        showReadme,
-        copyRoutine,
-        pasteRoutine,
-        // run
-        togglePiloting,
-        sendToRunner,
-        compilePython,
-        compileJS,
-        runPython,
-        runJS
-    } from '../callbacks.svelte.js';
 
     let current = getContext("current");
 
@@ -51,12 +25,15 @@
     let show = $state({
         prefsDlg: false,
         findDlg: false,
-        settingsDlg: false,
         deviceMgrDlg: false,
         pluginMgr: false,
         psychopyBranchDlg: false,
-        bugReport: false
-    })
+        bugReport: false,
+        browseDemosDlg: false,
+        searchProjectsDlg: false
+    });
+
+    let anyDialogOpen = $derived(Object.values(dialogsOpen).some(val => val))
 </script>
 
 
@@ -70,70 +47,62 @@
         <MenuItem 
             icon="/icons/btn-new.svg" 
             label={translate("New file")}
-            shortcut="new"
-            onclick={file_new}
+            action="new"
         />
         <MenuItem 
             icon="/icons/btn-open.svg" 
-            label={translate("Open file")} 
-            shortcut="open"
-            onclick={file_open} 
+            label={translate("Open file...")} 
+            action="open"
         />
         <MenuItem 
             icon="/icons/btn-save.svg" 
             label={translate("Save file")}
-            shortcut="save"
-            onclick={file_save} 
-            disabled={!current.experiment.history.past.length} 
-        />
-        <MenuItem 
-            icon="/icons/btn-saveas.svg" 
-            label={translate("Save file as")}
-            shortcut="saveAs"
-            onclick={file_save_as} 
+            action="save"
         />
         <MenuItem
-            label={translate("Reveal in file explorer")}
-            onclick={revealFolder}
-            shortcut="revealFolder"
-            disabled={current.experiment.file?.parent === undefined}
+            icon="/icons/btn-saveas.svg"
+            label={translate("Save file as...")}
+            action="saveAs"
         />
-        <MenuItem
-            label={translate("Close window")}
-            onclick={close}
-            shortcut="close"
-        />
+        {#if electron}
+            <MenuItem
+                label={translate("Reveal in file explorer")}
+                action="revealFolder"
+            />
+        {:else}
+            <MenuItem
+                label={translate("Select experiment folder for resources")}
+                action="selectFolder"
+            />
+        {/if}
 
         <MenuSeparator />
 
         <MenuItem
             icon="/icons/btn-settings.svg"
-            label={translate("Preferences")}
+            label={translate("Preferences...")}
             onclick={(evt) => {show.prefsDlg = true}}
         />
         <MenuItem
             label={translate("Reset preferences")}
-            onclick={evt => prefs.reset()}
+            action="resetPrefs"
         />
-        
+
         {#if electron}
             <MenuSeparator />
 
-            {#await electron.version() then version}
-                {#if version === "dev" || Version.parse(version).extra}
-                    
-                    <MenuItem
-                        label={translate("Report bug")}
-                        onclick={evt => show.bugReport = true}
-                    />
-                {/if}
-                
-                <MenuItem
-                    label={translate("Quit")}
-                    onclick={quit}
-                    shortcut="quit"
-                />
-            {/await}
+            <MenuItem
+                label={translate("Minimize window")}
+                action="minimize"
+            />
+            <MenuItem
+                label={translate("Close window")}
+                action="close"
+            />
+            <MenuItem
+                label={translate("Quit")}
+                action="quit"
+            />
         {/if}
     </SubMenu>
 
@@ -141,181 +110,293 @@
         <MenuItem 
             label={translate("Undo")}
             icon="/icons/btn-undo.svg"
-            disabled={current.experiment.file === null || !current.experiment.history.past.length}
-            onclick={undo}
-            shortcut="undo"
+            disabled={anyDialogOpen ? false : undefined}
+            action="undo"
         />
         <MenuItem 
             label={translate("Redo")}
             icon="/icons/btn-redo.svg"
-            onclick={redo}
-            disabled={current.experiment.file === null || !current.experiment.history.future.length}
-            shortcut="redo"
+            disabled={anyDialogOpen ? false : undefined}
+            action="redo"
         />
+        
+        {#if electron}
+            <MenuSeparator />
+
+            <MenuItem
+                label={translate("Cut text")}
+                icon="/icons/btn-cut.svg"
+                action="cut"
+            />
+            <MenuItem
+                label={translate("Copy text")}
+                icon="/icons/btn-copy.svg"
+                action="copy"
+            />
+            <MenuItem
+                label={translate("Paste text")}
+                icon="/icons/btn-paste.svg"
+                action="paste"
+            />
+        {/if}
+
         <MenuSeparator />
+
         <MenuItem 
-            label={translate("Find in experiment")}
+            label={translate("Find in experiment...")}
             icon="/icons/btn-find.svg"
             onclick={evt => show.findDlg = true}
-            shortcut="find"
+            action="find"
         />
     </SubMenu>
 
     <SubMenu label={translate("View")} icon="/icons/rbn-windows.svg">
+        {#if electron}
+            <MenuItem
+                label={translate("Reload window")}
+                action="reload"
+            />
+            <MenuItem
+                label={translate("Force reload window")}
+                action="forceReload"
+            />
+
+            <MenuSeparator />
+
+            <MenuItem
+                label={translate("Zoom in")}
+                action="zoomIn"
+            />
+            <MenuItem
+                label={translate("Zoom out")}
+                action="zoomOut"
+            />
+            <MenuItem
+                label={translate("Reset zoom")}
+                action="resetZoom"
+            />
+
+            <MenuSeparator />
+        {/if}
+
         <MenuItem 
             label={translate("Show Coder")}
-            onclick={evt => showWindow("coder")}
+            action="showCoder"
         />
-        <MenuItem 
-            label={translate("Show Runner")}
-            onclick={evt => showWindow("runner")}
-        />
+        {#if electron}
+            <MenuItem
+                label={translate("Show Runner")}
+                action="showRunner"
+            />
 
-        <MenuSeparator />
-
-        <MenuItem 
-            label={translate("Show developer tools")}
-            onclick={showDevTools}
-            shortcut="showDevTools"
-        />
+            <MenuSeparator />
+            <MenuItem
+                label={translate("Show developer tools")}
+                action="showDevTools"
+            />
+        {/if}
     </SubMenu>
 
     <SubMenu label={translate("Experiment")} icon="/icons/rbn-experiment.svg">
         <MenuItem 
-            label={translate("Experiment settings")}
+            label={translate("Experiment settings...")}
             icon="/icons/btn-settings.svg"
-            onclick={evt => show.settingsDlg = true}
+            onclick={evt => {
+                current.dialog = current.experiment.settings.id
+                current.dialogShown = true
+            }}
+            disabled={!current.experiment.settings}
         />
 
-        <MenuItem 
-            label={translate("Show readme")}
-            icon="/icons/btn-new.svg"
-            onclick={evt => showReadme()}
-        />
+        {#if electron}
+            <MenuItem
+                label={translate("Show readme")}
+                icon="/icons/btn-new.svg"
+                action="showReadme"
+            />
+        {/if}
 
         <MenuSeparator />
 
         <MenuItem 
             label={translate("Copy current Routine")}
             icon="/icons/btn-copy.svg"
-            onclick={evt => copyRoutine()}
+            action="copyRoutine"
         />
 
         <MenuItem 
             label={translate("Paste Routine")}
             icon="/icons/btn-paste.svg"
-            onclick={evt => pasteRoutine()}
+            action="pasteRoutine"
         />
     </SubMenu>
 
-    {#if electron}
-        <SubMenu label={translate("Run")} icon="/icons/btn-runpy.svg">
+    <SubMenu label={translate("Run")} icon="/icons/btn-runpy.svg">
+        {#if electron}
             <MenuItem 
                 label={translate("Toggle pilot mode")}
-                onclick={togglePiloting}
-                shortcut="togglePilot"
+                action="togglePiloting"
             />
             <MenuItem 
                 label={translate("Send to Runner")}
                 icon="/icons/btn-send{current.experiment.pilotMode ? "pilot" : "run"}.svg" 
-                onclick={sendToRunner}
-                shortcut="sendToRunner"
-                disabled={!current.experiment.file}
+                action="sendToRunner"
             />
 
             <MenuSeparator />
+        {/if}
 
-            <MenuItem 
-                label={translate("Compile Python")}
-                icon="/icons/btn-compilepy.svg" 
-                onclick={evt => compilePython()}
-                shortcut="compilePython"
-                disabled={current.experiment === null}
-            /> 
+        <MenuItem
+            label={translate("Compile Python")}
+            icon="/icons/btn-compilepy.svg"
+            action="compilePython"
+        />
+        {#if electron}
             <MenuItem 
                 label={current.experiment.pilotMode ? translate("Pilot in Python") : translate("Run in Python")}
                 icon="/icons/btn-{current.experiment.pilotMode ? "pilot" : "run"}py.svg" 
-                onclick={evt => runPython()}
-                shortcut="runPython"
-                disabled={current.experiment === null}
+                action="runPython"
             />
+        {/if}
 
-            <MenuSeparator />
+        <MenuSeparator />
 
-            <MenuItem 
-                label={translate("Compile JS")} 
-                icon="/icons/btn-compilejs.svg" 
-                onclick={(evt) => compileJS()}
-                shortcut="compileJS"
-                disabled={current.experiment === null}
+        <MenuItem 
+            label={translate("Compile JS")}
+            icon="/icons/btn-compilejs.svg"
+            action="compileJS"
+        />
+        <MenuItem
+            label={!electron || current.experiment.pilotMode ? translate("Pilot in browser") : translate("Run in browser")}
+            icon="/icons/btn-{!electron || current.experiment.pilotMode ? "pilot" : "run"}js.svg"
+            action="runJS"
+        />
+    </SubMenu>
+
+    {#if git}
+        <SubMenu label={translate("Pavlovia")}>
+            {#if !current.project}
+                <MenuItem
+                    label={translate("New project...")}
+                    icon="/icons/btn-add.svg"
+                    onclick={evt => show.newProjectDlg = true}
+                    disabled={!current.user || !current.experiment?.file?.file}
+                />
+            {/if}
+            <MenuItem
+                label={translate("Edit project")}
+                icon="/icons/btn-edit.svg"
+                onclick={evt => window.open(`${current.project.web_url}/edit`, "_blank")}
+                disabled={!current.project}
             />
+            <MenuSeparator/>
             <MenuItem 
-                label={current.experiment.pilotMode ? "Pilot in browser" : "Run in browser"}
-                icon="/icons/btn-{current.experiment.pilotMode ? "pilot" : "run"}js.svg" 
-                onclick={(evt) => runJS()}
-                shortcut="runJS"
-                disabled={current.experiment === null}
+                label={translate("Browse demos...")}
+                icon="/icons/btn-demos.svg"
+                onclick={evt => show.browseDemosDlg = true}
+                borderless
             />
+            <MenuItem
+                label={translate("Search projects...")}
+                icon="/icons/btn-find.svg"
+                onclick={(evt) => show.searchProjectsDlg = true}
+            />
+        </SubMenu>
+
+        <SubMenu label={translate("Demos")}>
+            {#await projectsLoaded.promise then projects}
+                {#each Object.keys(projects).filter(project => project.startsWith("demos/")) as project}
+                    <MenuItem
+                        label={project.split("/").at(-1)}
+                        onclick={evt => openProject(projects[project])}
+                    />
+                {/each}
+                <MenuSeparator />
+                <MenuItem
+                    label={translate("Browse demos...")}
+                    onclick={evt => show.browseDemosDlg = true}
+                />
+            {/await}
         </SubMenu>
     {/if}
 
-    <SubMenu label={translate("Tools")} icon="/icons/btn-hamburger.svg">
-        <MenuItem 
-            label={translate("Open device manager")}
-            icon="/icons/btn-devices.svg"
-            onclick={evt => show.deviceMgrDlg = true}
-        />
-        {#if python?.ready}
+    {#if electron}
+        <SubMenu label={translate("Tools")} icon="/icons/btn-hamburger.svg">
+            <MenuItem 
+                label={translate("Open device manager...")}
+                icon="/icons/btn-devices.svg"
+                onclick={evt => show.deviceMgrDlg = true}
+            />
             <MenuItem 
                 label={translate("Manage plugins and packages")}
                 icon="/icons/btn-plugin.svg"
                 onclick={evt => show.pluginMgr = true}
                 disabled={!python?.ready}
             />
-        {/if}
 
-        {#if electron}
+            {#if python}
+                <MenuSeparator />
+
+                <MenuItem
+                    label={translate("Restart Python")}
+                    action="restartPython"
+                    disabled={!python?.ready}
+                />
+                <MenuItem
+                    label={translate("Reinstall Python")}
+                    action="reinstallPython"
+                    disabled={!python?.ready || Object.keys(status.settingUp).length}
+                />
+                <MenuItem
+                    label={translate("Install PsychoPy from Git...")}
+                    onclick={evt => show.psychopyBranchDlg = true}
+                    disabled={!python?.ready}
+                />
+            {/if}
             <MenuSeparator />
 
-            <MenuItem 
-                label={translate("Open PsychoPy user folder")}
-                onclick={evt => electron.paths.user().then(
-                    folder => electron.files.openPath(folder)
-                )}
-            />
-        {/if}
-        {#if python}
-            <MenuItem 
-                label={translate("Reinstall Python")}
-                onclick={evt => setupPython("app", true)}
-            />
             <MenuItem
-                label="Install PsychoPy from Git"
-                onclick={evt => show.psychopyBranchDlg = true}
+                label={translate("Open PsychoPy user folder")}
+                action="openUserFolder"
             />
-        {/if}
-    </SubMenu>
+        </SubMenu>
+    {/if}
 
     <SubMenu label={translate("Help")}>
+        {#if electron}
+            <MenuItem
+                label={translate("App info")}
+                action="about"
+            />
+        {/if}
         <MenuItem 
             label={translate("PsychoPy Homepage")}
-            onclick={evt => open("https://www.psychopy.org/")}
+            action="gotoHomepage"
         />
         <MenuItem 
             label={translate("Documentation")}
-            onclick={evt => open("https://www.psychopy.org/documentation")}
+            action="gotoDocumentation"
         />
         <MenuItem 
             label={translate("Help Forum")}
-            onclick={evt => open("https://discourse.psychopy.org/")}
+            action="gotoForum"
         />
-        <MenuSeparator />
         {#if electron}
+            <MenuSeparator />
             {#await electron.version() then version}
                 <MenuItem
                     label="{translate("PsychoPy")} {version}"
                     disabled
                 />
+                
+                {#if version === "dev" || semver.parse(version).extra}
+                    <MenuSeparator />
+
+                    <MenuItem
+                        label={translate("Report bug...")}
+                        onclick={evt => show.bugReport = true}
+                    />
+                {/if}
             {/await}
         {/if}
     </SubMenu>
@@ -328,14 +409,10 @@
 <FindDialog
     bind:shown={show.findDlg}
 />
-<ParamsDialog
-    element={current.experiment.settings}
-    bind:shown={show.settingsDlg}
-/>
-<DeviceManagerDialog
-    bind:shown={show.deviceMgrDlg}
-/>
 {#if python}
+    <DeviceManagerDialog
+        bind:shown={show.deviceMgrDlg}
+    />
     <PluginManagerDlg 
         bind:shown={show.pluginMgr}
     />
@@ -348,5 +425,13 @@
         user={current.user}
         context={current.experiment}
         bind:shown={show.bugReport}
+    />
+{/if}
+{#if git}
+    <BrowseDemosDlg
+        bind:shown={show.browseDemosDlg}
+    />
+    <SearchProjectsDlg
+        bind:shown={show.searchProjectsDlg}
     />
 {/if}

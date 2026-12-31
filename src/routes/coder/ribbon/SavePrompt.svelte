@@ -1,7 +1,7 @@
 <script>
-    import { MessageDialog } from "$lib/utils/dialog";
+    import { MessageDialog, DialogButton } from "$lib/ui/dialog";
     import { getContext } from "svelte";
-    import { fileSave } from "./callbacks.svelte.js";
+    import callbacks from "../callbacks.svelte.js";
     import { translate } from "$lib/translation";
 
     let current = getContext("current")
@@ -24,21 +24,27 @@
 
 {#if current.experiment.history.past.length}
 <MessageDialog
-    id=save-prompt
+    data-testid=save-prompt
     bind:shown={shown}
-    buttons={{
-        YES: (evt) => {
-            // if yes, save and do action
-            fileSave()
-            action(evt)
-        },
-        NO: (evt) => {
-            // if no, just do action
-            action(evt)
-        },
-        CANCEL: (evt) => {},
-    }}
 >
     {translate("{}' has unsaved changes, save now?").replace("{}", current.experiment.file.name)}
+    {#snippet buttons()}
+        <DialogButton
+            action=YES
+            onclick={(evt) => {
+                // if yes, save and do action
+                callbacks.save.fcn()
+                action(evt)
+            }}
+        />
+        <DialogButton
+            action=NO
+            onclick={(evt) => {
+                // if no, just do action
+                action(evt)
+            }}
+        />
+        <DialogButton action=CANCEL />
+    {/snippet}
 </MessageDialog>
 {/if}

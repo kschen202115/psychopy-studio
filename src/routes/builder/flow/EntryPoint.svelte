@@ -1,6 +1,9 @@
 <script>
     import { LoopInitiator, LoopTerminator, Routine, StandaloneRoutine } from '$lib/experiment';
+    import callbacks from "../callbacks.svelte.js";
+    import { Menu, MenuItem } from '$lib/ui/menu';
     import { getContext } from "svelte";
+    import { translate } from "$lib/translation";
     
     let current = getContext("current");
     
@@ -9,6 +12,14 @@
     } = $props()
 
     let hovered = $state(false);
+    
+    let contextMenu = $state({
+        shown: false,
+        pos: {
+            x: undefined,
+            y: undefined
+        }
+    });
 
     let moving = $derived(
         current.moving && [
@@ -34,9 +45,10 @@
             // update history
             current.experiment.history.update(`move ${current.moving.name} in flow`);
             // relocate it
-            current.experiment.flow.relocateElement(current.moving, index)
+            current.experiment.flow.relocateElement(current.moving, index, current.movingIndex)
             // done dragging
             current.moving = undefined
+            current.movingIndex = undefined
         }
         // if inserting, insert element here
         if (current.inserting) {
@@ -94,11 +106,38 @@
         onfocusout={(evt) => {hovered = false}} 
         ondrop={insertHere} 
         onclick={insertHere}
-        aria-label="Entry point"
+        aria-label={translate("Entry point")}
         tabindex={moving || inserting ? 0 : -1}
+        oncontextmenu={(evt) => {
+            evt.preventDefault();
+            // show menu
+            contextMenu.shown = true;
+            // set its position to the mouse pos
+            contextMenu.pos.x = evt.pageX;
+            contextMenu.pos.y = evt.pageY;
+        }}
     >
     </button>
 </div>
+
+<!-- context menu -->
+<Menu 
+    bind:shown={contextMenu.shown} 
+    bind:position={contextMenu.pos}
+>
+    <MenuItem 
+        icon="/icons/btn-paste.svg"
+        label={translate("Paste Routine")}
+        onclick={evt => {
+            callbacks.pasteRoutine.fcn().then(
+                routine => {
+                    current.inserting = routine
+                    insertHere()
+                }
+            )
+        }}
+    />
+</Menu>
 
 <style>
     .entry-point {

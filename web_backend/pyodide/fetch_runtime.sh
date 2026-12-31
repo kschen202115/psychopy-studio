@@ -4,8 +4,8 @@
 #
 # Output: static/pyodide/runtime/  (generated, gitignored)
 # The core loader + numpy + pandas are fetched. pandas is a C-extension, so
-# (unlike the pure-python deps) it can't live in the archive; it's needed only by
-# importConditions and is loaded after startup by pyodideWorker.js. openpyxl (for
+# (unlike the pure-python deps) it can't live in the archive; it loads at worker
+# startup for compiling experiments with conditions. openpyxl (for
 # xlsx conditions) is pure-python and already vendored in psychopy-core.zip (see
 # build_archive.sh), as are all other deps — so micropip is never used at run time.
 set -euo pipefail
@@ -30,7 +30,8 @@ mkdir -p "$OUT"
 for f in pyodide.mjs pyodide.asm.js pyodide.asm.wasm python_stdlib.zip \
          pyodide-lock.json "$NUMPY" "${PANDAS_WHEELS[@]}"; do
   echo "fetch $f"
-  curl -fsSL "$BASE/$f" -o "$OUT/$f"
+  curl -fsSL --retry 3 "$BASE/$f" -o "$OUT/$f.part"
+  mv "$OUT/$f.part" "$OUT/$f"
 done
 
 echo "Pyodide runtime in $OUT ($(du -sh "$OUT" | cut -f1))"

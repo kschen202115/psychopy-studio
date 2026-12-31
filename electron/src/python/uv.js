@@ -2,10 +2,10 @@ import { app } from 'electron';
 import { platform , arch } from "process";
 import path from "path";
 import fs from "fs";
-import unzip from "extract-zip";
-import { extract as untar } from "tar";
-import { execSync, execTracked, output } from "./utils.js";
-import { appVersion } from "../version.js";
+import semver from "semver";
+import { execSync, execTracked, output, resolvePackageVersion } from "./utils.js";
+import { downloadFolder } from "../files.js";
+import { appVersion } from "../tools/version.js";
 
 
 export class UV {
@@ -14,6 +14,17 @@ export class UV {
 
     // will resolve when a folder has been specified
     folderSpecified = Promise.withResolvers();
+
+    // defines the version of UV to install
+    version = "0.12.12"
+
+    // promise for an install in progress, if any
+    /** @type {Promise<void>|null} */
+    installing = null
+
+    // promise for the last executable creation queued for each folder, if any
+    /** @type {Object<string, Promise<string|undefined>>} */
+    making = {}
 
     /**
      * Choose a folder for the given directory option according to the current OS.
@@ -65,6 +76,16 @@ export class UV {
     }
 
     /**
+     * Information about the current system
+     */
+    get systemInfo() {
+        return {
+            platform: platform,
+            arch: arch
+        }
+    }
+
+    /**
      * Subfolder for Python environments
      */
     get pyFolder() {
@@ -87,7 +108,7 @@ export class UV {
      */
     get executable() {
         return path.join(
-            this.uvFolder, "uv"
+            this.uvFolder, "uv" + (platform === "win32" ? ".exe" : "")
         )
     }
 
@@ -122,9 +143,37 @@ export class UV {
     }
 
     /**
-     * Install the uv executables
+     * Check whether UV needs updating
      */
-    async install() {
+    async needsUpdate() {
+        // if not installed, then it does need an update
+        if (!(await this.exists())) {
+            return true
+        }
+        // get current version
+        let installed = this.execSync(["self", "version"])
+        // check if it's the same one indicated by Studio
+        return !installed.includes(this.version)
+    }
+
+    /**
+     * Install the uv executables. If an install is already in progress, waits for that one rather
+     * than starting another (concurrent installs share a download path, so would corrupt each other)
+     *
+     * @returns {Promise<void>} Resolves when the install has finished
+     */
+    install() {
+        // start an install if there isn't one already running
+        this.installing ??= this.doInstall().finally(() => {
+            this.installing = null
+        })
+        return this.installing
+    }
+
+    /**
+     * Download and extract the uv executables - use `install()` instead of calling this directly
+     */
+    async doInstall() {
         // wait until folder has been specified
         await this.folderSpecified.promise
         // make sure folders exist
@@ -135,11 +184,10 @@ export class UV {
                 })
             }
         }
-        // map installers to system architectures
+        // map installers to system architectures 
         let installers = {
             win32: {
                 x64: "uv-x86_64-pc-windows-msvc.zip",
-                x86: "uv-i686-pc-windows-msvc.zip",
                 arm64: "uv-aarch64-pc-windows-msvc.zip",
             },
             darwin: {
@@ -148,13 +196,7 @@ export class UV {
             },
             linux: {
                 x64: "uv-x86_64-unknown-linux-gnu.tar.gz",
-                x86: "uv-i686-unknown-linux-gnu.tar.gz",
-                arm: "uv-armv7-unknown-linux-gnueabihf.tar.gz",
                 arm64: "uv-aarch64-unknown-linux-gnu.tar.gz",
-                ppc: "uv-powerpc64-unknown-linux-gnu.tar.gz",
-                s390x: "uv-s390x-unknown-linux-gnu.tar.gz",
-                ppc64: "uv-powerpc64le-unknown-linux-gnu.tar.gz",
-                ricsv: "uv-riscv64gc-unknown-linux-gnu.tar.gz",
             }
         }
         // Linux requires some further distinctions
@@ -163,48 +205,29 @@ export class UV {
             if (!process.report.getReport().header?.glibcVersionRuntime) {
                 installers.linux = {
                     x64: "uv-x86_64-unknown-linux-musl.tar.gz",
-                    x86: "uv-i686-unknown-linux-musl.tar.gz",
-                    arm: "uv-armv7-unknown-linux-musleabihf.tar.gz",
                     arm64: "uv-aarch64-unknown-linux-musl.tar.gz",
                 }
             }
         }
-        // get relevant executable 
+        // get relevant executable
+        let installer = installers[platform]?.[arch]
+        // error if there isn't one
+        if (!installer) {
+            throw new Error(`UV is not available for this system (${platform}, ${arch})`)
+        }
         this.output(`Downloading UV for ${platform} (${arch})...`)
         try {
-            await fetch(
-                `https://github.com/astral-sh/uv/releases/download/0.8.18/${installers[platform][arch]}`
-            ).then(
-                resp => resp.blob()
-            ).then(
-                async blob => {
-                    this.output(`Finished downloading ${installers[platform][arch]}, extracting executable...`)
-                    // write to a zipped file
-                    let zipfile = path.join(this.uvFolder, installers[platform][arch]);
-                    fs.writeFileSync(zipfile, await blob.bytes());
-                    // extract file
-                    if (path.extname(zipfile) === ".zip") {
-                        // extract zip file...
-                        await unzip(zipfile, {
-                            dir: this.uvFolder
-                        })
-                    }
-                    if (path.extname(zipfile) === ".gz") {
-                        // extract tar.gz file...
-                        untar({
-                            file: zipfile,
-                            cwd: this.uvFolder,
-                            strip: 1,
-                            sync: true
-                        })
-                    }
-                    // delete zip file
-                    fs.unlink(zipfile, err => {if (err) throw err})
-                    this.output(`Finished installing UV.`)
-                }
+            await downloadFolder(
+                `https://github.com/astral-sh/uv/releases/download/${this.version}/${installer}`,
+                path.dirname(this.uvFolder),
+                path.basename(this.uvFolder),
+                true
             )
+            this.output(`Finished installing UV.`)
         } catch (err) {
-            this.output(err?.error || err)
+            // log the failure, then pass it on
+            this.output(`Failed to install UV: ${err?.message || err?.error || err}`)
+            throw err
         }
     }
 
@@ -221,10 +244,6 @@ export class UV {
         }
         // iterate through subfolders in the python folder
         for (let subfolder of fs.readdirSync(this.pyFolder)) {
-            // reinstate .* syntax
-            if (subfolder.match(/^\d+\.\d+$/)) {
-                subfolder += ".*"
-            }
             // look for an executable in this folder
             let executable = await this.findPython(subfolder)
             // skip this folder if it doesn't have one
@@ -235,9 +254,11 @@ export class UV {
             let pyVersion = execSync(undefined, `"${executable}"`, ["--version"]).match(/Python (\d+\.\d+)/)[1]
             // store
             output.push({
+                name: subfolder,
                 executable: executable,
                 psychopyVersion: subfolder,
-                pythonVersion: pyVersion
+                pythonVersion: pyVersion,
+                isApp: subfolder === appVersion || subfolder === semver.coerce(appVersion)?.version
             })
             
         }
@@ -249,17 +270,11 @@ export class UV {
      * Find the Python executable for the given PsychoPy version
      * 
      * @param {string} psychopyVersion PsychoPy version to look for
-     * @returns {string|undefined} Path to the found executable, or undefined if there is none
+     * @returns {Promise<string|undefined>} Path to the found executable, or undefined if there is none
      */
-    findPython(psychopyVersion=appVersion) {
-        // substitute "app" for app version
-        if (psychopyVersion === "app") {
-            psychopyVersion = appVersion
-        }
-        // strip * if present
-        if (psychopyVersion.match(/\d+\.\d+\.\*/)) {
-            psychopyVersion = psychopyVersion.match(/\d+\.\d+/)[0]
-        }
+    async findPython(psychopyVersion=appVersion) {
+        // resolve asterisks
+        psychopyVersion = await resolvePackageVersion(psychopyVersion, "psychopy")
         // get specific folder for this version
         let folder = path.join(
             this.pyFolder, psychopyVersion
@@ -268,43 +283,111 @@ export class UV {
         try {
             return this.execSync(["python", "find", `"${folder}"`])
         } catch (err) {
-            // if this fails, return undefined (as there is none)
+            // a block from Windows Smart App Control can be dealt with
+            if (platform === "win32" && err.stderr?.toString().match(/\(os error (4551|4556)\)/)) {
+                // log that Python was blocked
+                this.output(
+                    "Launching Python was blocked by Windows Smart App Control. Reinstalling Python and trying again."
+                )
+                // reinstall Python
+                await this.execTracked(["python", "install", "--force", "--reinstall"])
+                // try finding again
+                try {
+                    return this.execSync(["python", "find", `"${folder}"`])
+                } catch {
+                    // if we still can't find anything, it's probably genuinely not there
+                    return
+                }
+            }
+            // anything else, assume it means Python isn't there
             return
         }
     }
 
     /**
-     * Create a Python executable for the given PsychoPy version (without any packages yet)
-     * 
-     * @param {string} pythonVersion Python version to use for the executable
+     * Create a Python executable for the given PsychoPy version (without any packages yet). Calls
+     * for the same version are queued, so that two callers (e.g. different windows) never clear
+     * the same folder at once.
+     *
      * @param {string} psychopyVersion Target PsychoPy version
-     * @returns {string} Path to the created executable
+     * @param {string} pythonVersion Python version to use for the executable
+     * @param {boolean} force Set as `true` to recreate the executable even if one already exists;
+     * otherwise, an existing executable (e.g. one made by a call queued before this one) is used
+     * @returns {Promise<string|undefined>} Path to the executable
      */
-    async makeExecutable(psychopyVersion=appVersion, pythonVersion="3.10") {
+    async makeExecutable(psychopyVersion=appVersion, pythonVersion="3.10", force=false) {
         // wait until folder has been specified
         await this.folderSpecified.promise
-        // strip * if present
-        if (psychopyVersion.match(/\d+\.\d+\.\*/)) {
-            psychopyVersion = psychopyVersion.match(/\d+\.\d+/)[0]
-        }
+        // resolve asterisks
+        psychopyVersion = await resolvePackageVersion(psychopyVersion, "psychopy")
         // get specific folder for this version
         let folder = path.join(
             this.pyFolder, psychopyVersion
         )
+        // queue behind anything already being made in this folder (whether or not it succeeded)
+        let previous = this.making[folder] || Promise.resolve()
+        let promise = previous.catch(() => {}).then(async () => {
+            // unless forcing, use an existing executable rather than clearing it
+            if (!force) {
+                let existing = await this.findPython(psychopyVersion)
+                if (existing) {
+                    return existing
+                }
+            }
+            return this.doMakeExecutable(psychopyVersion, pythonVersion, folder)
+        })
+        this.making[folder] = promise
+        // forget it once done (unless something else has been queued behind it)
+        promise.finally(() => {
+            if (this.making[folder] === promise) {
+                delete this.making[folder]
+            }
+        }).catch(() => {})
+
+        return promise
+    }
+
+    /**
+     * Do the actual creation for `makeExecutable`, which makes sure it's not done twice at once
+     *
+     * @param {string} psychopyVersion Target PsychoPy version, with any asterisks resolved
+     * @param {string} pythonVersion Python version to use for the executable
+     * @param {string} folder Folder to create the executable in
+     * @returns {Promise<string|undefined>} Path to the created executable
+     */
+    async doMakeExecutable(psychopyVersion, pythonVersion, folder) {
         // make sure folder exists
         if (!fs.existsSync(folder)) {
             fs.mkdirSync(folder, {
                 recursive: true
             })
         }
-        // on MacOS ARM, enforce an Intel executable
-        if (platform === "darwin" && arch === "arm64") {
-            pythonVersion = `cpython-${pythonVersion}-macos-x86_64-none`
+        // create venv
+        try {
+            await this.execTracked([
+                "venv", folder, "--python", pythonVersion, "--clear"
+            ])
+        } catch (err) {
+            // on Mac, we might need to install Rosetta first
+            if (
+                err.code === 86 
+                && platform === "darwin" 
+                && arch === "arm64"
+            ) {
+                // install Rosetta
+                await execTracked(
+                    "UV", 
+                    "/usr/sbin/softwareupdate", 
+                    ["--install-rosetta", "--agree-to-license"]
+                )
+                // make venv again - this time with Rosetta
+                await this.execTracked([
+                    "venv", folder, "--python", pythonVersion, "--clear", "--no-config"
+                ])
+            } else {
+                throw err
+            }
         }
-        // make a new venv
-        await this.execTracked([
-            "venv", folder, "--python", pythonVersion, "--clear"
-        ])
         // return its path
         return this.findPython(psychopyVersion)
     }
@@ -327,9 +410,10 @@ export class UV {
      * @param {array<string>} args Arguments to execute
      * @param {int} timeout Time (ms) after which to give up
      * @param {string} tag Tag to send output to (use undefined to not emit an event)
+     * @param {object} env Extra environment variables to set for the child process
      */
-    async execTracked(args, timeout=undefined, tag="uv") {
-        return execTracked(tag, this.executable, args, timeout)
+    async execTracked(args, timeout=undefined, tag="uv", env={}) {
+        return execTracked(tag, this.executable, args, timeout, env)
     }
 
     /**

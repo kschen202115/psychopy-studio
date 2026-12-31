@@ -1,12 +1,12 @@
 const DB_NAME = "PsychoPyWebFS";
 const STORE_NAME = "files";
-const WEBFS_PREFIX = "/webfs/";
+const WEBFS_PREFIX = new URL("webfs/", self.registration.scope).pathname;
 
 function normalizeWebPath(file = "") {
   file = String(file || "").replaceAll("\\", "/").trim();
-  if (file.startsWith(WEBFS_PREFIX)) file = file.slice(WEBFS_PREFIX.length);
-  if (file.startsWith("/webfs/")) file = file.slice("/webfs/".length);
-  if (file.startsWith("/")) file = file.slice(1);
+  file = decodeURIComponent(file.slice(WEBFS_PREFIX.length));
+  // All previews share the versioned PsychoJS library cache.
+  file = file.replace(/^previews\/[^/]+\/lib\/(psychojs-[^/]+)$/, "lib/$1");
   return file.split("/").filter((part) => part && part !== "." && part !== "..").join("/");
 }
 
@@ -54,6 +54,7 @@ function openDB() {
 async function readFile(key) {
   const db = await openDB();
   const tx = db.transaction(STORE_NAME, "readonly");
+  db.close();
   const request = tx.objectStore(STORE_NAME).get(key);
   return await new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
@@ -71,7 +72,7 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
-  if (!url.pathname.startsWith(WEBFS_PREFIX)) return;
+  if (url.origin !== self.location.origin || !url.pathname.startsWith(WEBFS_PREFIX + "previews/")) return;
   event.respondWith((async () => {
     const key = normalizeWebPath(url.pathname);
     const content = await readFile(key);

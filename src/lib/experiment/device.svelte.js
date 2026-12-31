@@ -5,6 +5,19 @@ export class Device extends HasParams {
     constructor(tag, profile) {
         super(tag);
         this.profile = profile;
+        // add device profile items to param siblings
+        for (let param of Object.values(this.params)) {
+            Object.assign(param.context, this.profile)
+        }
+    }
+
+    reset() {
+        // reset as normal
+        super.reset()
+        // add device profile items to param siblings
+        for (let param of Object.values(this.params)) {
+            Object.assign(param.context, this.profile)
+        }
     }
 
     /**
@@ -15,6 +28,8 @@ export class Device extends HasParams {
         let output = super.toJSON();
         // add cls and profile
         output.profile = this.profile;
+        // devices are saved to file and shared between experiments, so don't need an id
+        delete output.id;
 
         return output;
     }

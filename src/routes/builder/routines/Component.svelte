@@ -1,13 +1,15 @@
 <script>
     import EntryPoint from './EntryPoint.svelte';
-    import { Menu, SubMenu, MenuItem} from '$lib/utils/menu';
+    import { Menu, SubMenu, MenuItem} from '$lib/ui/menu';
+    import { Button } from "$lib/ui/button";
+    import { Dialog } from "$lib/ui/dialog";
+    import { AlertsOutput } from "$lib/python/alerts";
     import { getContext } from "svelte"
-    import { ParamsDialog } from "$lib/paramCtrls";
     import StaticPeriod from './StaticPeriod.svelte';
-    import { Icon } from "$lib/utils/icons";
+    import { Icon } from "$lib/ui/icon";
     import { prefs } from "$lib/preferences.svelte";
     import { translate } from "$lib/translation";
-    import { copyComponent, pasteComponent } from "../callbacks.svelte";
+    import callbacks from "../callbacks.svelte.js";
     
     let current = getContext("current");
 
@@ -17,7 +19,11 @@
 
     let hovered = $state(false);
 
-    let showContextMenu = $state(false);
+    let show = $state({
+        contextMenu: false,
+        alertsDlg: false
+    })
+
     let contextMenuPos = $state({
         x: undefined,
         y: undefined
@@ -26,13 +32,11 @@
     function oncontextmenu(evt) {
         evt.preventDefault();
         // show menu
-        showContextMenu = true;
+        show.contextMenu = true;
         // set its position to the mouse pos
         contextMenuPos.x = evt.pageX;
         contextMenuPos.y = evt.pageY;
     }
-
-    let showDialog = $state(false);
 
     function abbreviateLongName(name) {
         if (name.length > 20) {
@@ -47,18 +51,22 @@
 <EntryPoint routine={component.routine} index={component.index}></EntryPoint>
 
 <!-- icon & name -->
-<label 
+<button 
     class=comp-name 
     for={component.params['name'].val} 
     style="opacity: {component.disabled ? 0.3 : 1}"
     style:border={hovered ? "1px solid var(--overlay)" : `1px solid var(--base)`}
     draggable="true" 
-    onclick={() => {showDialog = true}}
+    onclick={() => {
+        current.dialog = component.id
+        current.dialogShown = true
+    }}
     ondragstart={() => current.moving = component} 
     ondragend={() => current.moving = undefined} 
     onmouseenter={() => hovered = true}
     onmouseleave={() => hovered = false}
-    role="none"
+    onfocusin={() => hovered = true}
+    onfocusout={() => hovered = false}
     oncontextmenu={oncontextmenu}
     style:grid-row-start={component.index + 3}
 >    
@@ -66,7 +74,7 @@
     <Icon 
         src={component.iconSVG}
     />
-</label>
+</button>
 
 <!-- bars representing this on the timeline -->
 
@@ -92,7 +100,10 @@
     style:grid-template-columns="repeat({component.routine.visualTicks.labels.length}, 1fr) {component.routine.visualTicks.remainder}fr;"
     style:grid-row-start={component.index + 3}
     draggable={true} 
-    onclick={() => {showDialog = true}}
+    onclick={() => {
+        current.dialog = component.id
+        current.dialogShown = true
+    }}
     oncontextmenu={oncontextmenu}
     ondragstart={() => current.moving = component} 
     ondragend={() => current.moving = undefined} 
@@ -145,13 +156,17 @@
 
 <!-- menu to open when right clicked on -->
 <Menu 
-    bind:shown={showContextMenu} 
+    bind:shown={show.contextMenu} 
     bind:position={contextMenuPos}
 >
     <MenuItem
         icon="/icons/btn-edit.svg"
         label={translate("Edit Component")}
-        onclick={(evt) => showDialog = true}
+        onclick={(evt) => {
+            current.dialog = component.id
+            current.dialogShown = true
+        }}
+        data-testid=edit-component
     />
     <MenuItem
         icon="/icons/sym-dot-{component.disabled ? "blue" : "light"}.svg"
@@ -162,25 +177,30 @@
             // disable Component
             component.params.disabled.val = !component.disabled;
         }}
+        data-testid=toggle-disable-component
     />
     <MenuItem 
         icon="/icons/btn-copy.svg"
         label={translate("Copy Component")}
-        onclick={evt => copyComponent(component)}
+        onclick={evt => callbacks.copyComponent.fcn(component)}
+        data-testid=copy-component
     />
     <SubMenu
         icon="/icons/btn-paste.svg"
         label={translate("Paste Component")}
+        data-testid=paste-component
     >
         <MenuItem
             icon="/icons/sym-arrow-up.svg"
             label={translate("Above")}
-            onclick={evt => pasteComponent(current.routine, component.index)}
+            onclick={evt => callbacks.pasteComponent.fcn(current.routine, component.index)}
+            data-testid=paste-component-above
         />
         <MenuItem
             icon="/icons/sym-arrow-down.svg"
             label={translate("Below")}
-            onclick={evt => pasteComponent(current.routine, component.index + 1)}
+            onclick={evt => callbacks.pasteComponent.fcn(current.routine, component.index + 1)}
+            data-testid=paste-component-below
         />
     </SubMenu>
     <MenuItem 
@@ -192,15 +212,9 @@
             // remove from Routine
             component.routine.removeComponent(component);
         }}
+        data-testid=delete-component
     />
 </Menu>
-
-<!-- dialog to open when clicked on -->
-
-<ParamsDialog 
-    element={component}
-    bind:shown={showDialog} 
-/>
 
 <style>
     .comp-timeline {
@@ -252,6 +266,12 @@
         height: 100%;
     }
 
+    .alerts-container {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+    }
+
     .comp-name {
         display: grid;
         grid-template-columns: [name] min-content [icon] 3rem;
@@ -264,5 +284,6 @@
         padding: .5rem 1rem;
         justify-self: right;
         border-radius: .5rem;
+        background-color: transparent;
     }
 </style>

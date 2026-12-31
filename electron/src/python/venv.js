@@ -1,47 +1,116 @@
 import { uv } from "./uv.js";
-import { execSync, execTracked, output } from "./utils.js";
-import { appVersion } from "../version.js";
-import logging from "../logging.js";
+import { execSync, output, resolvePackageVersion } from "./utils.js";
+import { downloadFolder } from "../files.js";
+import { appVersion } from "../tools/version.js";
+import semver from "semver";
+import logging from "../tools/logging.js";
 import proc from "child_process";
 import process from "process";
+import path from "path";
+import fs from "fs";
 
 
 export class PythonVenv {
-    constructor(pythonVersion="3.10", psychopyVersion=appVersion) {
+    /**
+     * Use `PythonVenv.create` rather than calling this directly, as some setup needs to be async.
+     */
+    constructor(pythonVersion="3.10", psychopyVersion=appVersion, prerelease=false) {
         this.pythonVersion = pythonVersion
         this.psychopyVersion = psychopyVersion
-        // populated when `setup` is called
+        // which dogfood build we're running, if any ("release", "dev" or false)
+        this.prerelease = prerelease
+        // populated by `create` or `setup`
         this.executable = undefined
         // stores refs to running liaison, scripts and shells
         this.liaison = undefined
         this.scripts = {}
         this.shells = {}
         this.psychojs = {}
-        // store in venvs object
-        venvs[this.psychopyVersion] = this
+        // promise for setup in progress, if any
+        this.settingUp = undefined
+        // keep track of whether we've done setup this session
+        this.hasSetupThisSession = false
+    }
+
+    /**
+     * Create a PythonVenv, resolving its PsychoPy version and looking for an existing executable
+     *
+     * @param {string} pythonVersion Python version to use
+     * @param {string} psychopyVersion Target PsychoPy version
+     * @param {"release"|"dev"|undefined} prerelease Branch to install unreleased psychopy-lib from, or undefined for a released version
+     * @returns {Promise<PythonVenv>}
+     */
+    static async create(pythonVersion="3.10", psychopyVersion=appVersion, prerelease=false) {
+        // resolve asterisks
+        psychopyVersion = await resolvePackageVersion(psychopyVersion, "psychopy")
+        // make venv object
+        let venv = new PythonVenv(pythonVersion, psychopyVersion, prerelease)
+        // is this the version matching the app?
+        if (semver.valid(appVersion) && psychopyVersion === `${semver.major(appVersion)}.${semver.minor(appVersion)}.${semver.patch(appVersion)}`) {
+            // if so, inherit any prerelease info
+            venv.prerelease = semver.prerelease(appVersion)?.[0]
+        }
         // try to get Python executable
-        this.executable = uv.findPython(this.psychopyVersion)
+        venv.executable = await uv.findPython(psychopyVersion)
+        // if another venv object was stored while we awaited, use that so refs to it aren't orphaned
+        if (psychopyVersion in venvs) {
+            return venvs[psychopyVersion]
+        }
+        // store in venvs object
+        venvs[psychopyVersion] = venv
         // if we were waiting for this venv, resolve now
         if (psychopyVersion in awaiting) {
-            awaiting[psychopyVersion].resolve(this)
+            awaiting[psychopyVersion].resolve(venv)
             delete awaiting[psychopyVersion]
         }
+
+        return venv
+    }
+
+    /**
+     * Folder for the psychopy module
+     */
+    get ppyFolder() {
+        return path.join(
+            uv.folder, ".psychopy", this.psychopyVersion
+        )
     }
 
     /**
      * Kill all instances of this venv
+     * 
+     * @returns {Promise<void>} Resolves once all killed processes have exited
      */
     killAll() {
+        // promises which resolve when each killed process exits
+        let exits = []
+
         /**
          * On Linux and Mac, killing the Python process doesn't kill PTB, it has to be killed by PID
          * 
          * @param {ChildProcess} _process 
          */
         function hardkill(_process) {
-            if (process.platform === 'win32') {
-                _process.kill(0)
-            } else {
-                process.kill(_process.pid)
+            // skip anything not started, already exited, or not a child process
+            if (!_process?.pid || _process.exitCode !== null || _process.signalCode !== null) {
+                return
+            }
+            // listen for exit before killing, so we can't miss it
+            if (typeof _process.once === "function") {
+                exits.push(new Promise(resolve => _process.once("exit", resolve)))
+            }
+            try {
+                // kill current on Windows, kill by PID on Linux and Mac to also hit PTB
+                if (process.platform === 'win32') {
+                    _process.kill()
+                } else {
+                    process.kill(_process.pid)
+                }
+            } catch (err) {
+                // ignore if it exited since we checked
+                if (err.code !== "ESRCH") {
+                    throw err
+                }
             }
         }
         // kill liaison
@@ -58,23 +127,89 @@ export class PythonVenv {
         }
         // kill any PsychoJS servers
         for (let server of Object.values(this.psychojs)) {
-            hardkill(server.process)
+            server.process?.close()
         }
+
+        return Promise.all(exits).then(() => {})
     }
 
     /**
-     * Setup this virtual environment; make sure it exists and install necessary packages.
+     * Delete this virtual environment, stopping anything running in it first
      * 
-     * @param {boolean} prerelease Whether to allow unreleased versions of psychopy-lib
+     * @returns {Promise<boolean>} `true` if the environment was deleted, `false` if it didn't exist
      */
-    async setup(prerelease=false) {
-        // make one if there isn't one
+    async delete() {
+        // stop anything running in this environment, and wait (up to 10s) for it to exit so that it 
+        // releases its files (on Windows, files can't be deleted while a process has them open)
+        let timeout
+        await Promise.race([
+            this.killAll(),
+            new Promise(resolve => timeout = setTimeout(resolve, 10000))
+        ])
+        clearTimeout(timeout)
+        // forget this venv object, so it isn't reused
+        for (let [key, venv] of Object.entries(venvs)) {
+            if (venv === this) {
+                delete venvs[key]
+            }
+        }
+        // without an executable, there's no environment to delete
         if (!this.executable) {
-            this.executable = await uv.makeExecutable(
-                psychopyVersion,
-                pythonVersion
+            return false
+        }
+        // get the environment's folder: the subfolder of uv's Python folder which contains the executable
+        let subfolder = path.relative(uv.pyFolder, this.executable).split(path.sep)[0]
+        // make sure the executable really is in an environment folder, so we don't delete anything else
+        if (!subfolder || subfolder === ".." || path.isAbsolute(subfolder)) {
+            throw new Error(
+                `Python executable ${this.executable} is not inside ${uv.pyFolder}, so won't delete its environment.`
             )
         }
+        let folder = path.join(uv.pyFolder, subfolder)
+        // if it doesn't exist, there's nothing to delete
+        if (!fs.existsSync(folder)) {
+            return false
+        }
+        // delete it (retrying, in case Windows is still releasing files from killed processes)
+        output("uv", `Deleting environment ${subfolder}...`)
+        await fs.promises.rm(folder, {
+            recursive: true,
+            force: true,
+            maxRetries: 5,
+            retryDelay: 200
+        })
+        this.executable = undefined
+        output("uv", `Deleted environment ${subfolder}.`)
+
+        return true
+    }
+
+    /**
+     * Setup this virtual environment; make sure it exists and install necessary packages. If setup
+     * is already in progress (e.g. requested again by another caller), returns the same promise
+     * rather than running it twice at once.
+     *
+     * @param {"release"|"dev"|false} prerelease Branch to install unreleased psychopy-lib from, or undefined for a released version
+     */
+    setup(prerelease=false) {
+        if (!this.settingUp) {
+            this.settingUp = this._setup(prerelease).finally(() => {
+                this.settingUp = undefined
+                this.hasSetupThisSession = true
+            })
+        }
+        return this.settingUp
+    }
+
+    async _setup(prerelease=false) {
+        // remember prerelease setting so the venv can be recreated the same way
+        this.prerelease = prerelease
+        // make an executable if there isn't one (always ask, as this waits for any executable
+        // being made by another caller, so packages aren't installed into a folder being cleared)
+        this.executable = await uv.makeExecutable(
+            this.psychopyVersion,
+            this.pythonVersion
+        )
         // get installed packages so we know what needs installing
         let installed = this.getPackages()
         // make sure all necessary packages are installed
@@ -91,18 +226,85 @@ export class PythonVenv {
             }
         }
         // install psychopy library
-        if (!("psychopy-lib" in installed)) {
-            if (this.psychopyVersion === "dev") {
+        if (!("psychopy" in installed || "psychopy-lib" in installed)) {
+            // get zip file to install, and choose the name of the folder it extracts to
+            let source, moduleName
+            if (this.psychopyVersion === "dev" || prerelease === "dev") {
                 // for dev environment, install from dev branch
-                await this.installPackage("git+https://github.com/psychopy/psychopy@dev")
-            } else if (prerelease) {
+                source = "https://github.com/psychopy/psychopy/archive/refs/heads/dev.zip"
+                moduleName = "psychopy-dev"
+            } else if (prerelease === "release") {
                 // for prerelease, install from release branch
-                await this.installPackage("git+https://github.com/psychopy/psychopy@release")
+                source = "https://github.com/psychopy/psychopy/archive/refs/heads/release.zip"
+                moduleName = "psychopy-release"
             } else {
-                // for released version, install from pypi
-                await this.installPackage(`psychopy-lib==${this.psychopyVersion}`)
+                // for released version, install from tag
+                let pkg = "psychopy"
+                // compare with semver
+                let parsed = semver.coerce(this.psychopyVersion)
+                if (parsed && semver.lt(parsed, "2026.2.0")) {
+                    // older versions need to use psychopy-lib rather than psychopy to avoid installing wx
+                    pkg += "-lib"
+                }
+                source = `https://github.com/psychopy/${pkg}/archive/refs/tags/${this.psychopyVersion}.zip`
+                moduleName = `${pkg}-${this.psychopyVersion}`
             }
+            let moduleFolder = path.join(this.ppyFolder, moduleName)
+            // make sure there's a folder to download psychopy to
+            if (!fs.existsSync(this.ppyFolder)) {
+                fs.mkdirSync(this.ppyFolder, {
+                    recursive: true
+                })
+            }
+            // download zipfile
+            uv.output(
+                "Downloading PsychoPy library..."
+            )
+            await downloadFolder(
+                source,
+                this.ppyFolder,
+                moduleName,
+                true
+            )
+            uv.output(
+                "Finished downloading PsychoPy library."
+            )
+            // try to sync with psychopy
+            try {
+                await this.syncProject(
+                    moduleFolder
+                )
+            } catch {
+                // if this fails (as it will with older versions) do pip install instead
+                await this.installPackage(
+                    moduleFolder
+                )
+            }
+
         }
+    }
+
+    /**
+     * Sync a local project with this venv
+     * 
+     * @param {string} folder Directory containing the project to sync
+     */
+    async syncProject(folder) {
+        // log start
+        uv.output(
+            `Syncing ${folder}...\n`
+        )
+        // run uv command to install, pointing it at the venv containing our executable (Scripts/python.exe or bin/python)
+        // --inexact stops uv from removing packages which aren't in the project (e.g. liaison-py)
+        await uv.execTracked([
+            "sync", "--directory", folder, "--python", this.executable, "--inexact"
+        ], undefined, `uv`, {
+            UV_PROJECT_ENVIRONMENT: path.dirname(path.dirname(this.executable))
+        })
+        // log done
+        uv.output(
+            `Finished syncing ${folder}.\n`
+        )
     }
 
     /**
@@ -224,6 +426,56 @@ export class PythonVenv {
     }
 
     /**
+     * Check whether this environment's Python has the GIL enabled
+     *
+     * @returns {boolean} Whether or not the GIL is enabled
+     */
+    hasGIL() {
+        // run Python directly (not via a shell) so quoting is the same on every platform
+        let resp = proc.execFileSync(this.executable, ["-c", [
+            "try:",
+            "    import json, sysconfig",
+            "    print(sysconfig.get_config_var('Py_GIL_DISABLED'))",
+            "except:",
+            "    print(0)"
+        ].join("\n")], { encoding: "utf8" })
+
+        return resp.trim() !== "1"
+    }
+
+    /**
+     * Check whether Windows Smart App Control (or another application control policy) is stopping this
+     * environment's Python from launching at all
+     *
+     * @returns {boolean} `true` if Python couldn't be launched on Windows, `false` otherwise
+     */
+    isBlocked() {
+        if (process.platform !== "win32" || !this.executable || !fs.existsSync(this.executable)) {
+            return false
+        }
+        // run without a shell, so a launch failure shows up as a spawn error rather than a nonzero exit code
+        let resp = proc.spawnSync(this.executable, ["--version"], { timeout: 10000 })
+        // if Python ran (even if it then failed), it wasn't blocked
+        return Boolean(resp.error) && resp.error.code !== "ETIMEDOUT"
+    }
+
+    /**
+     * Delete and recreate this environment, then reinstall its packages
+     */
+    async recreate() {
+        // wait for any setup in progress, so packages aren't being installed while we clear
+        await this.settingUp?.catch(() => {})
+        // remake the venv (uses --clear)
+        this.executable = await uv.makeExecutable(
+            this.psychopyVersion,
+            this.pythonVersion,
+            true
+        )
+        // reinstall packages
+        await this.setup(this.prerelease)
+    }
+
+    /**
      * Execute a Python command synchronously
      * 
      * @param {array<string>} args Arguments to execute
@@ -239,11 +491,13 @@ export class PythonVenv {
      * Spawn a Python process
      * 
      * @param {array<string>} args Arguments to pass on spawn
+     * @param {object} callbacks Functions to call on stdout/stderr (`onstdout` and `onstderr`), and if the process fails to launch (`onerror`)
+     * @param {string} tag Subchannel to send output over (e.g. "app" sends to `stdout:app`/`stderr:app` as well as `stdout`/`stderr`), leave undefined to only send to `stdout`/`stderr`
      */
     spawn(args, callbacks={
         onstdout: evt => {}, 
         onstderr: evt => {}
-    }) {
+    }, tag=undefined) {
         // set initial onstdout and onstderr callbacks
         this.onstdout = callbacks.onstdout || (evt => {})
         this.onstderr = callbacks.onstderr || (evt => {})
@@ -252,17 +506,23 @@ export class PythonVenv {
         // add listener for stdout
         process.stdout.on(
             "data", evt => {
-                output("stdout", evt)
+                output(tag ? `stdout:${tag}` : "stdout", evt)
                 this.onstdout(evt)
             }
         )
         // add listener for errors
         process.stderr.on(
             "data", evt => {
-                output("stderr", evt)
+                output(tag ? `stderr:${tag}` : "stderr", evt)
                 this.onstderr(evt)
             }
         )
+        // add listener for the process failing to launch
+        process.on("error", err => {
+            logging.error(`Python process failed to launch: ${err.message}`)
+            output(tag ? `stderr:${tag}` : "stderr", `Python failed to launch: ${err.message}`)
+            callbacks.onerror?.(err)
+        })
         // add listener to know when process exits
         process.on("exit", evt => logging.log(
             `Python process stopped, reason: ${evt?.message}`
@@ -280,10 +540,8 @@ export class PythonVenv {
  * @returns {PythonVenv}
  */
 export async function getVenv(version) {
-    // substitute "app" for app version
-    if (version === "app") {
-        version = appVersion
-    }
+    // resolve any asterisk in the version number
+    version = await resolvePackageVersion(version, "psychopy")
     // strip extras from version
     if (version.match(/\d+\.\d+\.\d+/)) {
         version = version.match(/\d+\.\d+\.\d+/)[0]
@@ -292,14 +550,24 @@ export async function getVenv(version) {
     if (version in venvs) {
         // if made, return it
         return venvs[version]
+    } else if (version in creating) {
+        // if being made, wait for it rather than making a duplicate
+        return creating[version]
     } else {
         // if environment exists but no object, make one
         for (let env of await uv.getEnvironments()) {
             if (env.psychopyVersion === version) {
-                return new PythonVenv(
-                    env.pythonVersion, 
+                // check again, as another call may have started creating it while we awaited
+                if (version in venvs) {
+                    return venvs[version]
+                }
+                creating[version] ??= PythonVenv.create(
+                    env.pythonVersion,
                     env.psychopyVersion
+                ).finally(
+                    () => delete creating[version]
                 )
+                return creating[version]
             }
         }
         // if none exist, await one's existance
@@ -312,5 +580,7 @@ export async function getVenv(version) {
 
 // store promises awaiting the setup of a venv here
 const awaiting = {}
+// store promises for venv objects which are mid-creation here
+const creating = {}
 // store created venvs here
 export const venvs = {}

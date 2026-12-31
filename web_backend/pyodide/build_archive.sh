@@ -1,52 +1,50 @@
 #!/usr/bin/env bash
 # Build the in-browser PsychoPy core archive for the Pyodide backend worker.
 #
-# Output: static/pyodide/psychopy-core.zip  (~3.3M, gitignored)
-# Contents: pruned upstream psychopy (117 modules) + the pure-python deps that
-# pyodide's micropip can't supply (no wheel, or would drag in C-ext dukpy).
+# Output: static/pyodide/psychopy-core.zip  (gitignored)
+# Contents: pruned PsychoPy and pure Python dependencies.
 #
 # Reproducible from clean upstream — no manual edits to psychopy sources.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
-CORE_SRC="${PSYCHOPY_CORE_SRC:-$REPO/../psychopy-core-src}"
+CORE_REV=995f4b3531a09acfc803d5b0274aadf85068e2b9
 OUT="$REPO/static/pyodide/psychopy-core.zip"
-STAGE="$(mktemp -d)"
-VENDOR="$(mktemp -d)"
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+STAGE="$WORK/stage"
+VENDOR="$WORK/vendor"
+CORE_SRC="${PSYCHOPY_CORE_SRC:-$WORK/core}"
 
-# 1. upstream psychopy (official dev branch) next to the repo, as documented
-if [ ! -d "$CORE_SRC/psychopy/experiment" ]; then
-  echo "Cloning official psychopy dev -> $CORE_SRC"
-  git clone --depth 1 -b dev https://github.com/psychopy/psychopy.git "$CORE_SRC"
+# Match the compiler to the module manifest, even if upstream dev changes.
+if [ -z "${PSYCHOPY_CORE_SRC:-}" ]; then
+  git init -q "$CORE_SRC"
+  git -C "$CORE_SRC" fetch --depth 1 https://github.com/psychopy/psychopy.git "$CORE_REV"
+  git -C "$CORE_SRC" checkout -q --detach FETCH_HEAD
 fi
 
-# 2. pure-deletion prune to the traced 117-module core, straight into the stage
+# Prune to the compiler modules and the bundled JavaScript translator.
 echo "Pruning psychopy core ..."
 PSYCHOPY_CORE_SRC="$CORE_SRC" PRUNE_OUT="$STAGE/psychopy" python3 "$HERE/prune_psychopy.py"
 
-# 3. vendor ALL pure-python deps so the worker needs no micropip (no PyPI at
-#    runtime → fully self-contained / offline).
-#    --no-deps is REQUIRED: javascripthon declares dukpy (C-ext, no wheel); the
-#    compile path calls translates(enable_es6=True) which never touches dukpy,
-#    so dukpy is stubbed in the worker instead of installed.
+# Current PsychoPy vendors javascripthon. Older source overrides still
+# import metapensiero from the external distribution.
+deps=(esprima astunparse i18next json-tricks openpyxl pyyaml six et-xmlfile packaging)
+if [ ! -d "$STAGE/psychopy/contrib/javascripthon" ]; then
+  deps+=(javascripthon)
+fi
 echo "Vendoring pure-python deps ..."
-python3 -m pip install --no-deps --target "$VENDOR" \
-  esprima astunparse i18next javascripthon \
-  json-tricks openpyxl pyyaml six et-xmlfile packaging >/dev/null
-# importable names to copy (metapensiero = javascripthon; six is a single module;
-# yaml = pyyaml; et_xmlfile is an openpyxl dependency). Exclude compiled .so —
-# the pure-python fallbacks are what pyodide uses.
+python3 -m pip install --no-deps --target "$VENDOR" "${deps[@]}" >/dev/null
 for name in esprima astunparse i18next metapensiero json_tricks openpyxl yaml et_xmlfile six.py packaging; do
   if [ -e "$VENDOR/$name" ]; then cp -R "$VENDOR/$name" "$STAGE/"; fi
 done
 find "$STAGE" -name "*.so" -delete 2>/dev/null || true
 
-# 4. zip with package dirs at archive root (unpacked into site-packages)
+# Zip with package dirs at archive root (unpacked into site-packages)
 find "$STAGE" -name "__pycache__" -type d -prune -exec rm -rf {} + 2>/dev/null || true
 mkdir -p "$(dirname "$OUT")"
-rm -f "$OUT"
-( cd "$STAGE" && zip -rq "$OUT" . -x "*.pyc" )
-rm -rf "$STAGE" "$VENDOR"
+( cd "$STAGE" && zip -rq "$WORK/core.zip" . -x "*.pyc" )
+mv "$WORK/core.zip" "$OUT"
 
 echo "Built $OUT ($(du -h "$OUT" | cut -f1))"

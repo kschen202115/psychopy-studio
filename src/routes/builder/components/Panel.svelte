@@ -1,14 +1,14 @@
 <script>
-    import ComponentButton from './ComponentButton.svelte';
+    import ElementButton from './ElementButton.svelte';
     import ComponentSection from './Section.svelte';
 
-    import { profiles as allProfiles, pending as profilesPending, profileSources, refreshProfileKind } from '$lib/experiment/profiles.svelte';
-    import RoutineButton from './RoutineButton.svelte';
+    import { profiles as allProfiles, refresh } from '$lib/experiment/profiles.svelte';
     import FilterDialog from './FilterDialog.svelte';
-    import { CompactButton } from "$lib/utils/buttons";
-    import { PluginManagerDlg } from "$lib/dialogs/pluginManager"
+    import { Button } from "$lib/ui/button";
+    import { PluginManagerDlg } from "$lib/dialogs/environmentManager"
     import { electron, python } from "$lib/globals.svelte";
     import { translate } from "$lib/translation";
+    import { Component, StandaloneRoutine } from "$lib/experiment";
 
     /**
      * Sort Components into ordered categories
@@ -70,10 +70,27 @@
     }
 
     /**
+     * Create an element from a profile, to be used as the template for an ElementButton
+     * 
+     * @param profile { object } Component or Routine profile
+     * 
+     * @returns { Component|StandaloneRoutine } Element created from the profile
+     */
+    function elementFor(profile) {
+        if (profile['__class__'].startsWith("psychopy.experiment.components") || profile['__class__'].endsWith("omponent")) {
+            return new Component(profile['__name__'])
+        } else {
+            return new StandaloneRoutine(profile['__name__'])
+        }
+    }
+
+    /**
      * Get Components again from PsychoPy
      */
     async function refreshProfiles() {
-        await refreshProfileKind("components", "psychopy.experiment:getElementProfiles")
+        if (await python?.ready) {
+            await refresh("components", 100000, true)
+        }
     }
 
     let showFilterDlg = $state.raw(false);
@@ -82,55 +99,54 @@
 </script>
 <div id="components">
     <div class=ctrls>
-        {#if python?.ready}
-            <CompactButton
-                icon="/icons/btn-add.svg"
-                tooltip={translate("Get more...")}
-                onclick={evt => showPluginMgr = true}
-            />
+        {#if python}
             <PluginManagerDlg 
                 bind:shown={showPluginMgr}
             />
-            <CompactButton
+        {/if}
+        {#if python?.ready}
+            <Button
+                icon="/icons/btn-add.svg"
+                tooltip={translate("Get more...")}
+                onclick={evt => showPluginMgr = true}
+                small
+            />
+            <Button
                 icon="/icons/btn-refresh.svg"
                 tooltip={translate("Reload Components")}
                 onclick={refreshProfiles}
+                disabled={!allProfiles.components.pending.resolved && !allProfiles.components.pending.rejected}
+                small
             />
         {/if}
-        <CompactButton
+        <Button
             icon="/icons/btn-filter.svg"
             tooltip={translate("Filter...")}
             onclick={evt => showFilterDlg = true}
+            small
         />
         <FilterDialog
             bind:filter={filter}
             bind:shown={showFilterDlg}
         />
     </div>
-    <div class=components>
-        {#if profileSources.components === "fallback"}
-            <div class="message degraded">
-                {translate("Using fallback component profiles until the official PsychoPy backend is available.")}
-            </div>
-        {/if}
-        {#await profilesPending.components.promise}
+    <div 
+        class=components
+        data-fallback={allProfiles.components.isFallback}
+    >
+        {#await python?.ready then ready}
+            {#await allProfiles.components.pending.promise}
                 <div class=message>
                     {translate("Loading Components...")}
                 </div>
             {:then}
-                {#each sortProfiles(allProfiles.components) as [categ, categProfiles]}
+                {#each sortProfiles(allProfiles.components.value) as [categ, categProfiles]}
                     {#if filterProfiles(categProfiles).length}
                         <ComponentSection label={categ}>
                             {#each filterProfiles(categProfiles) as profile}
-                                {#if profile['__class__'].startsWith("psychopy.experiment.components") || profile['__class__'].endsWith("omponent")}
-                                    <ComponentButton 
-                                        component={profile}
-                                    />
-                                {:else}
-                                    <RoutineButton 
-                                        component={profile}
-                                    />
-                                {/if}
+                                <ElementButton 
+                                    element={elementFor(profile)}
+                                />
                             {/each}
                         </ComponentSection>
                     {/if}
@@ -138,13 +154,11 @@
             {:catch err}
                 <div class="message error">
                     <div>
-                        {translate("Failed to load Components.")}
+                        {translate("Failed to load Components, see Python error for details.")}
                     </div>
-                    <pre>
-{err.error?.join?.("\n")}
-                    </pre>
                 </div>
             {/await}
+        {/await}
     </div>
 </div>
 
@@ -165,20 +179,5 @@
     }
     .error {
         color: var(--red);
-    }
-    .degraded {
-        color: var(--orange);
-    }
-
-    pre {
-        white-space: wrap;
-        word-break: break-all;
-        border: 1px solid var(--crust);
-        background: var(--base);
-        border-radius: .5rem;
-        padding: 1rem;
-        display: flex;
-        flex-direction: column;
-        gap: .5rem;
     }
 </style>

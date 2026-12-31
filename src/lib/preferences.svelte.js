@@ -1,6 +1,5 @@
 import { electron } from "$lib/globals.svelte";
 import { HasParams } from "$lib/experiment";
-import FallbackPreferences from "$lib/preferences.json"
 
 
 class Preferences extends HasParams {
@@ -21,24 +20,25 @@ class Preferences extends HasParams {
     }
 
     /**
+     * Preferences are saved to file and aren't part of an experiment, so don't need an id
+     */
+    toJSON() {
+        let output = super.toJSON()
+        delete output.id
+
+        return output
+    }
+
+    /**
      * Choose appropriate command key for the current OS
      */
     async localizeCmdKey() {
-        // default to CTRL
-        let cmd = "CONTROL"
-        // if possible, detect OS and switch to appropriate key
-        if (electron) {
-            // use META key for Mac OS
-            if (await electron.platform() === "darwin") {
-                cmd = "META"
-            }
-            // iterate through keypress params
-            for (let param of Object.values(this.params)) {
-                if (param.valType === "keypress") {
-                    // substitute placeholder {CMD} for OS-specific command key
-                    for (let [i, value] of Object.entries(param.val)) {
-                        param.val[i] = value.replaceAll("{CMD}", cmd)
-                    }
+        const isMac = electron ? await electron.platform() === "darwin" : navigator.platform.startsWith("Mac")
+        const cmd = isMac ? "META" : "CONTROL"
+        for (let param of Object.values(this.params)) {
+            if (param.valType === "keypress") {
+                for (let [i, value] of Object.entries(param.val)) {
+                    param.val[i] = value.replaceAll("{CMD}", cmd)
                 }
             }
         }
@@ -65,6 +65,14 @@ class Preferences extends HasParams {
             let file = await electron.paths.prefs()
             // make sure it exists
             if (!(await electron.files.exists(file))) {
+                // when testing, override some defaults
+                if (await electron.isTest()) {
+                    // always install to the user folder, as this is redirected for tests
+                    this.params.environmentsFolder.val = "user"
+                    // never show startup tips, to save tests dismissing the dlg
+                    this.params.showStartupTips.val = false
+                }
+
                 await this.save()
             }
             // load data from file
@@ -72,8 +80,8 @@ class Preferences extends HasParams {
                 await electron.files.load(file)
             )
         } else {
-            // use fallback prefs for online
-            data = FallbackPreferences
+            // reset() has already applied the browser's default profile.
+            return
         }
         // setup params from file content
         this.fromJSON(data)        

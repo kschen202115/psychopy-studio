@@ -1,7 +1,7 @@
 <script>
-    import { Dialog } from "$lib/utils/dialog";
-    import { Notebook, NotebookPage } from "$lib/utils/notebook";
-    import { Button, RadioButton } from "$lib/utils/buttons";
+    import { Dialog, DialogButton } from "$lib/ui/dialog";
+    import { Notebook, NotebookPage } from "$lib/ui/notebook";
+    import { Button, RadioButton } from "$lib/ui/button";
     import { FontManager } from "./manager.svelte.js";
     import { getContext } from "svelte";
     import { translate } from "$lib/translation";
@@ -18,6 +18,9 @@
 
     // restore value for this dialog's value (set on open/apply/ok)
     let restore = $state.snapshot(value);
+    function apply(evt) {
+        restore = $state.snapshot(value);
+    }
     // search term
     let searchTerm = $state.raw("")
     // current tab
@@ -26,15 +29,9 @@
 
 
 <Dialog
-    id=font-manager
+    data-testid=font-manager
     title={translate("Font Manager")}
-    onopen={evt => restore = $state.snapshot(value)}
-    buttons={{
-        OK: evt => restore = $state.snapshot(value),
-        APPLY: evt => restore = $state.snapshot(value),
-        CANCEL: evt => value = restore
-    }}
-    buttonsDisabled={buttonsDisabled}
+    onopen={apply}
     bind:shown={shown}
 >
     <div class=page>
@@ -44,13 +41,14 @@
             bind:value={searchTerm} 
         />
         <Notebook>
-            {#each ["system", "packaged", "user", "experiment"] as source}
+            {#each ["system", "packaged", "user", "experiment"] as source, i}
                 <NotebookPage
                     label={FontManager[source].label}
                     bind:selected={
                         () => currentTab === source,
                         (value) => currentTab = source
                     }
+                    initial={i===0}
                 >
                     <div class=page>
                         <div class=info>
@@ -81,6 +79,22 @@
             {/each}
         </Notebook>
     </div>
+    {#snippet buttons()}
+        <DialogButton
+            action=OK
+            onclick={apply}
+            disabled={buttonsDisabled.OK}
+        />
+        <DialogButton
+            action=APPLY
+            onclick={apply}
+            disabled={buttonsDisabled.APPLY}
+        />
+        <DialogButton
+            action=CANCEL
+            onclick={evt => value = restore}
+        />
+    {/snippet}
 </Dialog>
 
 <style>

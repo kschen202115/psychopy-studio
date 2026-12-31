@@ -1,9 +1,9 @@
 <script>
-    import { RadioButton, CompactButton, Button } from "$lib/utils/buttons"
+    import { RadioButton, Button } from "$lib/ui/button"
     import { Experiment } from "$lib/experiment";
-    import { Icon } from "$lib/utils/icons";
+    import { Icon } from "$lib/ui/icon";
     import { getContext } from "svelte";
-    import { fileOpen } from "../callbacks.svelte";
+    import callbacks from "../callbacks.svelte.js";
     import { translate } from "$lib/translation";
     
     let current = getContext("current");
@@ -22,11 +22,14 @@
                     label="{item.file.name.length > 40 ? "..." : ""}{item.file.name.slice(-40)}"
                     tooltip={item.file.file}
                     icon="/icons/btn-{item instanceof Experiment ? "builder" : "coder"}.svg"
+                    stretch
+                    small
                 />
-                <CompactButton 
+                <Button
                     icon="/icons/btn-delete.svg"
                     tooltip={translate("Remove item")}
                     onclick={evt => delete current.runlist[parseInt(i)]}
+                    small
                 />
             </div>
         {/each}
@@ -35,7 +38,7 @@
         <Button 
             label={translate("Add file")}
             icon="/icons/btn-add.svg"
-            onclick={evt => fileOpen(false)}
+            onclick={evt => callbacks.open.fcn(false)}
             horizontal
         />
     </div>

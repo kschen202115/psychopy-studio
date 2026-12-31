@@ -1,7 +1,8 @@
 <script>
+    import { translate } from "$lib/translation";
     import { Component } from "$lib/experiment";
     import { getContext } from "svelte";
-    import { Icon } from "$lib/utils/icons";
+    import { Icon } from "$lib/ui/icon";
     
     let current = getContext("current");
     
@@ -71,7 +72,7 @@
         onfocusout={(evt) => {hovered = false}} 
         ondrop={insertHere} 
         onclick={insertHere}
-        aria-label="Entry point"
+        aria-label={translate("Entry point")}
         tabindex={moving || inserting ? 0 : -1}
     >
     </button>
@@ -95,5 +96,8 @@
         left: -2rem; right: -2rem; top: -2rem; bottom: -2rem;
         color: transparent !important;
         background-color: transparent !important;
+    }
+    .entry-point:not(.active) .hitbox {
+        pointer-events: none;
     }
 </style>

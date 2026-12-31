@@ -1,20 +1,19 @@
 <script>
     import EntryPoint from './EntryPoint.svelte'   
-    import { Menu, MenuItem, SubMenu } from '$lib/utils/menu';
-    import Tooltip from '$lib/utils/tooltip/Tooltip.svelte';
+    import { Menu, MenuItem, SubMenu } from '$lib/ui/menu';
+    import Tooltip from '$lib/ui/tooltip/Tooltip.svelte';
     import { getContext } from "svelte";
-    import { copyRoutine } from "../callbacks.svelte";
-    import ParamsDialog from "$lib/paramCtrls/ParamsDialog.svelte";
+    import callbacks from "../callbacks.svelte.js";
     import { translate } from "$lib/translation";
     
     let current = getContext("current");
 
     let {
-        element=$bindable()
+        element=$bindable(),
+        index=undefined
     } = $props()
 
     let show = $state({
-        settingsDlg: false,
         contextMenu: false,
         tooltip: false
     })
@@ -28,18 +27,18 @@
         // update history
         current.experiment.history.update(`remove ${element.name}`);
         // remove this element from the flow
-        current.experiment.flow.removeElement(element.index)
+        current.experiment.flow.removeElement(index)
     }
     
     $effect(() => {
-        if (!Object.values(current.experiment.routines).includes(element)) {
+        if (!current.experiment.routines.includes(element)) {
             current.experiment.flow.removeElement(element.index)
         }
     })
 
 </script>
 
-<EntryPoint index={element.index}></EntryPoint>
+<EntryPoint index={index}></EntryPoint>
 <button 
     class=routine 
     draggable={true}
@@ -47,10 +46,16 @@
     onmouseleave={() => {show.tooltip = false}}
     onfocusin={() => {show.tooltip = true}}
     onfocusout={() => {show.tooltip = false}}
-    ondragstart={() => current.moving = element} 
-    ondragend={() => current.moving = undefined} 
-    onclick={() => current.routine = element}
-    class:active={current.routine ? current.routine.name === element.name : false}
+    ondragstart={() => {
+        current.moving = element;
+        current.movingIndex = index;
+    }}
+    ondragend={() => {
+        current.moving = undefined;
+        current.movingIndex = undefined;
+    }}
+    onclick={() => current.tab = element.id}
+    class:active={current.tab === element.id}
     class:disabled={element.disabled}
     oncontextmenu={(evt) => {
         evt.preventDefault();
@@ -86,7 +91,10 @@
         <MenuItem
             icon="/icons/btn-edit.svg"
             label={translate("Routine settings")}
-            onclick={evt => show.settingsDlg = true}
+            onclick={evt => {
+                current.dialog = element.settings.id
+                current.dialogShown = true
+            }}
         />
     {/if}
     <MenuItem
@@ -106,7 +114,7 @@
     <MenuItem 
         icon="/icons/btn-copy.svg"
         label={translate("Copy Routine")}
-        onclick={evt => copyRoutine(element)}
+        onclick={evt => callbacks.copyRoutine.fcn(element)}
     />
     <MenuItem 
         icon="/icons/btn-delete.svg"
@@ -114,13 +122,6 @@
         onclick={removeRoutine}
     />
 </Menu>
-
-{#if element.settings}
-    <ParamsDialog
-        bind:element={element.settings}
-        bind:shown={show.settingsDlg}
-    />
-{/if}
 
 <style>
     .routine {

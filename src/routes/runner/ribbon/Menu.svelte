@@ -1,29 +1,16 @@
 <script>
+    import callbacks from '../callbacks.svelte.js';
     import { getContext } from "svelte";
-    import { Menu, MenuItem, MenuSeparator, SubMenu } from '$lib/utils/menu/frameMenu';
+    import { Menu, MenuItem, MenuSeparator, SubMenu } from '$lib/ui/menu/frameMenu';
     import PrefsDialog from '$lib/dialogs/preferences/PrefsDialog.svelte';
     import { BugReportDlg } from "$lib/dialogs/bugReport";
-    import { prefs } from "$lib/preferences.svelte"; 
     import { electron, python } from "$lib/globals.svelte";
-    import { showDevTools } from "$lib/utils/views.svelte";
+    import { status } from "$lib/python";
     import { DeviceManagerDialog } from "$lib/dialogs/deviceManager/index.js";
-    import { PluginManagerDlg, PsychoPyBranchDlg } from "$lib/dialogs/pluginManager";
-    import { setupPython } from "$lib/python";
-    import { Version } from "$lib/utils/versions";
+    import { PluginManagerDlg, PsychoPyBranchDlg } from "$lib/dialogs/environmentManager";
+    import semver from "semver";
     import { translate } from "$lib/translation";
 
-    import {
-        // file
-        fileNew,
-        fileOpen,
-        fileSave,
-        fileSaveAs,
-        quit,
-        // run
-        togglePiloting,
-        // view
-        showWindow,
-    } from '../callbacks.svelte.js'
 
     let current = getContext("current");
 
@@ -48,83 +35,93 @@
         <MenuItem 
             icon="/icons/btn-new.svg" 
             label={translate("New file")}
-            shortcut="new"
-            onclick={fileNew}
+            action="new"
         />
         <MenuItem 
             icon="/icons/btn-open.svg" 
-            label={translate("Open file")} 
-            shortcut="open"
-            onclick={fileOpen} 
+            label={translate("Open file...")} 
+            action="open"
         />
         <MenuItem 
             icon="/icons/btn-save.svg" 
             label={translate("Save file")}
-            shortcut="save"
-            onclick={fileSave}
+            action="save"
         />
         <MenuItem 
             icon="/icons/btn-saveas.svg" 
-            label={translate("Save file as")}
-            shortcut="saveAs"
-            onclick={fileSaveAs} 
-        />
-        <MenuItem
-            label={translate("Close window")}
-            onclick={close}
-            shortcut="close"
+            label={translate("Save file as...")}
+            action="saveAs"
         />
 
         <MenuSeparator />
 
         <MenuItem
             icon="/icons/btn-settings.svg"
-            label={translate("Preferences")}
+            label={translate("Preferences...")}
             onclick={(evt) => {show.prefsDlg = true}}
         />
         <MenuItem
             label={translate("Reset preferences")}
-            onclick={evt => prefs.reset()}
+            action="resetPrefs"
         />
 
-        {#if electron}
-            {#await electron.version() then version}
-                {#if version === "dev" || Version.parse(version).extra}
-                    <MenuSeparator />
-                    
-                    <MenuItem
-                        label={translate("Report bug")}
-                        onclick={evt => show.bugReport = true}
-                    />
-                {/if}
+        <MenuSeparator />
 
-                <MenuSeparator />
-
-                <MenuItem
-                    label={translate("Quit")}
-                    onclick={quit}
-                    shortcut="quit"
-                />
-            {/await}
-        {/if}
+        <MenuItem
+            label={translate("Minimize window")}
+            action="minimize"
+        />
+        <MenuItem
+            label={translate("Close window")}
+            action="close"
+        />
+        <MenuItem
+            label={translate("Quit")}
+            action="quit"
+        />
     </SubMenu>
-
+    
     <SubMenu label={translate("View")} icon="/icons/rbn-windows.svg">
         <MenuItem 
+            label={translate("Reload window")}
+            action="reload"
+        />
+        <MenuItem 
+            label={translate("Force reload window")}
+            action="forceReload"
+        />
+
+        <MenuSeparator />
+
+        <MenuItem
+            label={translate("Zoom in")}
+            action="zoomIn"
+        />
+        <MenuItem
+            label={translate("Zoom out")}
+            action="zoomOut"
+        />
+        <MenuItem
+            label={translate("Reset zoom")}
+            action="resetZoom"
+        />
+
+        <MenuSeparator />
+
+        <MenuItem 
             label={translate("Show Builder")}
-            onclick={evt => showWindow("builder")}
+            action="showBuilder"
         />
         <MenuItem 
             label={translate("Show Coder")}
-            onclick={evt => showWindow("coder")}
+            action="showCoder"
         />
 
         <MenuSeparator />
 
         <MenuItem 
             label={translate("Show developer tools")}
-            onclick={showDevTools}
-            shortcut="showDevTools"
+            action="showDevTools"
         />
     </SubMenu>
 
@@ -132,9 +129,7 @@
         <SubMenu label={translate("Run")} icon="/icons/btn-runpy.svg" disabled={current.selection === undefined}>
             <MenuItem 
                 label={translate("Toggle pilot mode")}
-                onclick={togglePiloting}
-                shortcut="togglePilot"
-                disabled={current.selection === undefined}
+                action="togglePiloting"
             />
 
             <MenuSeparator />
@@ -142,23 +137,19 @@
             <MenuItem 
                 label={current.runlist[current.selection]?.pilotMode ? translate("Pilot in Python") : translate("Run in Python")}
                 icon="/icons/btn-{current.runlist[current.selection]?.pilotMode ? "pilot" : "run"}py.svg" 
-                onclick={evt => current.awaiting.runpy = current.runlist[current.selection]?.runPython()}
-                shortcut="runPython"
-                disabled={current.selection === undefined}
+                action="runPython"
             />
             <MenuItem
                 label={current.runlist[current.selection]?.pilotMode ? translate("Pilot in browser") : translate("Run in browser")}
                 icon="/icons/btn-{current.runlist[current.selection]?.pilotMode ? "pilot" : "run"}js.svg" 
-                onclick={(evt) => current.awaiting.runjs = current.runlist[current.selection]?.runJS()}
-                shortcut="runJS"
-                disabled={current.selection === undefined}
+                action="runJS"
             />
         </SubMenu>
     {/if}
 
     <SubMenu label={translate("Tools")} icon="/icons/btn-hamburger.svg">
         <MenuItem 
-            label={translate("Open device manager")}
+            label={translate("Open device manager...")}
             icon="/icons/btn-devices.svg"
             onclick={evt => show.deviceMgrDlg = true}
         />
@@ -169,42 +160,50 @@
                 onclick={evt => show.pluginMgr = true}
                 disabled={!python?.ready}
             />
+        {/if}
+        {#if python}
+            <MenuSeparator />
+
+            <MenuItem 
+                label={translate("Restart Python")}
+                action="restartPython"
+            />
+            <MenuItem 
+                label={translate("Reinstall Python")}
+                action="reinstallPython"
+                disabled={!python?.ready || Object.keys(status.settingUp).length}
+            />
             <MenuItem
-                label="Install PsychoPy from Git"
+                label={translate("Install PsychoPy from Git...")}
                 onclick={evt => show.psychopyBranchDlg = true}
             />
         {/if}
-
         {#if electron}
             <MenuSeparator />
 
             <MenuItem 
                 label={translate("Open PsychoPy user folder")}
-                onclick={evt => electron.paths.user().then(
-                    folder => electron.files.openPath(folder)
-                )}
-            />
-        {/if}
-        {#if python}
-            <MenuItem 
-                label={translate("Reinstall Python")}
-                onclick={evt => setupPython("app", true)}
+                action="openUserFolder"
             />
         {/if}
     </SubMenu>
 
     <SubMenu label={translate("Help")}>
+        <MenuItem
+            label={translate("App info")}
+            action="about"
+        />
         <MenuItem 
             label={translate("PsychoPy Homepage")}
-            onclick={evt => open("https://www.psychopy.org/")}
+            action="gotoHomepage"
         />
         <MenuItem 
             label={translate("Documentation")}
-            onclick={evt => open("https://www.psychopy.org/documentation")}
+            action="gotoDocumentation"
         />
         <MenuItem 
             label={translate("Help Forum")}
-            onclick={evt => open("https://discourse.psychopy.org/")}
+            action="gotoForum"
         />
         <MenuSeparator />
         {#if electron}
@@ -213,6 +212,14 @@
                     label="{translate("PsychoPy")} {version}"
                     disabled
                 />
+                {#if version === "dev" || semver.parse(version).extra}
+                    <MenuSeparator />
+                    
+                    <MenuItem
+                        label={translate("Report bug...")}
+                        onclick={evt => show.bugReport = true}
+                    />
+                {/if}
             {/await}
         {/if}
     </SubMenu>

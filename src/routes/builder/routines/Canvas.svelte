@@ -1,18 +1,22 @@
 <script>
-    import { Button } from "$lib/utils/buttons";
-    import { Menu, MenuItem} from '$lib/utils/menu';
-    import { pasteComponent } from "../callbacks.svelte";
+    import { Button } from "$lib/ui/button";
+    import { Menu, MenuItem} from '$lib/ui/menu';
+    import callbacks from "../callbacks.svelte.js";
     import Component from './Component.svelte';
     import TimelineHeader from './Timeline.svelte';
     import EntryPoint from './EntryPoint.svelte';
-    import ParamsDialog from "$lib/paramCtrls/ParamsDialog.svelte";
+    import { getContext } from "svelte";
     import { translate } from "$lib/translation";
+
+    let current = getContext("current");
 
     let {
         routine=undefined
     } = $props()
 
-    let showDialog = $state(false);
+    let show = $state({
+        alertsDlg: false
+    })
 
     let contextMenu = $state({
         show: false,
@@ -32,15 +36,13 @@
             label={translate("Routine settings")}
             icon="/icons/btn-settings.svg"
             tooltip={translate("Edit settings for this Routine")}
-            onclick={() => showDialog = true}
+            onclick={() => {
+                current.dialog = routine.settings.id
+                current.dialogShown = true
+            }}
             horizontal 
         />
     </div>
-
-    <ParamsDialog
-        element={routine.settings}
-        bind:shown={showDialog}
-    />
 
     {#if routine.components}
         <TimelineHeader routine={routine} />
@@ -72,7 +74,7 @@
         <MenuItem
             icon="/icons/btn-paste.svg"
             label={translate("Paste Component")}
-            onclick={evt => pasteComponent(routine, 0)}
+            onclick={evt => callbacks.pasteComponent.fcn(routine, 0)}
         />
     </Menu>
 </div>
@@ -87,8 +89,13 @@
         box-sizing: border-box;
     }
     .button-container {
+        display: flex;
+        flex-direction: row;
+        justify-content: start;
+        align-items: center;
+        gap: .5rem;
         grid-column-start: entrypoints;
-        grid-column-end: undershoot;
+        grid-column-end: end;
         justify-self: start;
         margin: .5rem;
         z-index: 2;

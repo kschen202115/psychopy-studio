@@ -1,62 +1,61 @@
 <script>
-    import { ParamsNotebook } from "$lib/paramCtrls";
-    import { Button } from '$lib/utils/buttons';
-    import { onMount } from "svelte";
+    import { ParamsNotebook } from "$lib/ui/paramCtrls";
+    import { Button } from "$lib/ui/button";
+    import { Dialog } from "$lib/ui/dialog";
+    import { AlertsOutput } from "$lib/python/alerts";
     import { translate } from "$lib/translation";
+    import { onMount, untrack } from "svelte";
 
     let {
-        component
+        routine
     } = $props();
 
-    onMount(() => component.restore.set())
+    onMount(() => routine.restore.set())
 
-    let valid = $derived(
-        Object.values(component.params).every(
-            param => param.valid.value
+    let show = $state({
+        alertsDlg: false
+    })
+
+    // update history when Routine has changes
+    $effect(() => {
+        // read the restore point without depending on it
+        let restorePoint = untrack(() => $state.snapshot(routine.restore.point))
+        // check each param for a change
+        let changed = Object.entries(routine.params).map(
+            ([name, param]) => !param.matches(
+                (restorePoint || routine).params[name]
+            )
         )
-    )
+        // if any params have changed, apply changes
+        if (changed.some(val => val)) {
+            untrack(() => routine.restore.set())
+        }
+    })
 </script>
 
 <div class=standalone-routine-canvas>
-    <ParamsNotebook 
-        bind:element={component}
-    />
-    <div class=standalone-routine-ctrls>
-        <div class=ctrl-gap></div>
-        <Button
-            label={translate("Apply")}
-            primary
-            horizontal
-            disabled={!valid}
-            onclick={(evt) => component.restore.mark()}
-        />
-        <Button
-            label={translate("Discard")}
-            horizontal
-            onclick={(evt) => component.restore.apply()} 
+    <div class=notebook-container>
+        <ParamsNotebook 
+            bind:element={routine}
+            wide
         />
     </div>
 </div>
 
 <style>
     .standalone-routine-canvas {
-        display: grid;
-        gap: 1rem;
-        grid-template-rows: [canvas] 1fr [ctrls] min-content;
-        justify-content: center;
-        padding: 1rem;
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
         height: 100%;
+        width: min-width;
+        margin: 0 auto;
+        padding: 1rem;
         box-sizing: border-box;
     }
-    .standalone-routine-ctrls {
-        display: flex;
-        flex-direction: row;
-        grid-row-start: ctrls;
-        gap: 1rem;
-        align-items: end;
-        padding-bottom: 2rem;
-    }
-    .ctrl-gap {
+    
+    .notebook-container {
         flex-grow: 1;
+        min-height: 0;
     }
 </style>

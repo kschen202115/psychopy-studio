@@ -1,9 +1,86 @@
 import proc from "child_process";
-import logging from "../logging.js";
+import logging from "../tools/logging.js";
 import { BrowserWindow } from "electron";
 import tcp from "tcp-port-used";
+import semver from "semver";
+import { appVersion } from "../tools/version.js";
+
 
 export const decoder = new TextDecoder();
+
+
+class ProcessError extends Error {
+    constructor(message, {code, signal, command} = {}) {
+        // substitute a default message
+        if (message === undefined) {
+            message = "Process error"
+        }
+        // initialise superclass
+        super(message)
+        this.name = "ProcessError"
+        // store extra info
+        this.code = code
+        this.signal = signal
+        this.command = command
+    }
+}
+
+
+/**
+ * Use PyPi to resolve an asterisk in a version number (e.g. psychopy 2022.2.* => 2022.2.5)
+ * 
+ * @param {string} version Version number to resolve
+ * @param {string} pipname Package this version number pertains to
+ */
+export async function resolvePackageVersion(version, pipname) {
+    // substitute "app" for app version
+    if (pipname === "psychopy" && version === "app") {
+        version = appVersion
+    }
+    // return as is if no asterisk
+    if (!version.includes("*")) {
+        return version
+    }
+    // get versions of the given package on PyPi (use cache if present)
+    let candidates 
+    if (!(pipname in resolvePackageVersion.cache)) {
+        resolvePackageVersion.cache[pipname] = await fetch(
+            `https://pypi.org/pypi/${pipname}/json`
+        ).then(
+            resp => {
+                // error if getting versions fails
+                if (resp.ok) {
+                    return resp.json()
+                } else {
+                    throw new Error(resp.status)
+                }
+            }
+        ).then(
+            // get array of versions
+            resp => Object.keys(resp.releases)
+        )
+    }
+    candidates = resolvePackageVersion.cache[pipname]
+    // parse as if given a .0 release to get an object for the release series
+    let series = semver.parse(version.replaceAll(".*", ".0"))
+    // filter for just versions in this series
+    candidates = candidates.filter(
+        v => (
+            series
+            && semver.valid(v)
+            && semver.major(v) === series.major
+            && semver.minor(v) === series.minor
+        )
+    )
+    // error if there are no matching versions
+    if (!candidates.length) {
+        throw new Error(`Could not find a version of ${pipname} matching ${version}`)
+    }
+    // get highest version from those left
+    return candidates.sort(semver.compare).at(-1)
+}
+// cache versions by package so we only have to query pypi once per session
+resolvePackageVersion.cache = {}
 
 
 /**
@@ -123,18 +200,36 @@ export function execSync(tag, command, args, timeout=undefined, silent=false) {
  * @param {string} command Command to run
  * @param {array<string>} args Arguments to pass to child process
  * @param {int} timeout Time (ms) after which to give up, leave undefined to not timeout
+ * @param {object} env Extra environment variables to set for the child process
  */
-export async function execTracked(tag, command, args, timeout=undefined) {
+export async function execTracked(tag, command, args, timeout=undefined, env={}) {
     // log input in front end
     input(tag, `${command} ${(args || []).join(" ")}`, timeout)
     // execute asynchronously
-    let process = proc.spawn(command, args, {timeout: timeout})
+    let process = proc.spawn(command, args, {
+        timeout: timeout,
+        env: {...globalThis.process.env, ...env}
+    })
     // pass output to front end
     process.stdout.on("data", evt => output(tag, evt))
     process.stderr.on("data", evt => output(tag, evt))
     // await completion/error
     let promise = Promise.withResolvers()
-    process.on("close", (code, signal) => promise.resolve([code, signal]))
+    process.on("close", (code, signal) => {
+        if (code === 0) {
+            // resolve on a success
+            promise.resolve([code, signal])
+        } else {
+            // reject if there was an error code
+            promise.reject(
+                new ProcessError(
+                    `${command} exited with code ${code}`, 
+                    { code, signal, command }
+                )
+            )
+        }
+    })
+    // reject is the process itself errors
     process.on("error", err => promise.reject(err))
 
     return promise.promise

@@ -1,48 +1,26 @@
 <script>
-    import {
-        // file
-        file_new,
-        file_open,
-        file_save,
-        file_save_as,
-        // edit
-        undo,
-        redo,
-        // experiment
-        sendToRunner,
-        compilePython,
-        compileJS,
-        runPython,
-        showWindow,
-        runJS,
-        stopPython,
-    } from '../callbacks.svelte.js'
-    
+    import callbacks, { prompts, file_new, file_open } from '../callbacks.svelte.js';
     import Menu from "./Menu.svelte";
-    import { Ribbon, RibbonSection, RibbonGap } from '$lib/utils/ribbon';
+    import { Ribbon, RibbonSection, RibbonGap } from '$lib/ui/ribbon';
     import { getContext } from "svelte";
     import { electron, python, git } from "$lib/globals.svelte.js";
     import SavePrompt from "./SavePrompt.svelte";
     import { FindDialog } from "$lib/dialogs/find/index.js";
     import { DeviceManagerDialog } from "$lib/dialogs/deviceManager/index.js"
-    import ParamsDialog from "$lib/paramCtrls/ParamsDialog.svelte";
-    import { IconButton, SwitchButton } from '$lib/utils/buttons';
+    import { Button, SwitchButton } from '$lib/ui/button';
     import { UserCtrl, ProjectCtrl } from '$lib/pavlovia';
     import MonitorCenterDlg from '$lib/dialogs/monitorCenter/MonitorCenterDlg.svelte';
     import PavloviaSync from "$lib/pavlovia/Sync.svelte";
     import { translate } from "$lib/translation";
-    import ExportDialog from "$lib/webfs/ExportDialog.svelte";
-    import WebFSFileManager from "$lib/webfs/FileManager.svelte";
 
     let current = getContext("current");
+    let localPreview = $derived(!electron || current.experiment.pilotMode);
 
     let show = $state({
-        settingsDlg: false,
         findDlg: false,
         deviceMgrDlg: false,
         monitorCenterDlg: false,
-        webExportDlg: false,
-        webfsManager: false
+        alertsDlg: false
     })
 
     let awaiting = $state({
@@ -62,230 +40,198 @@
             return ` "${current.experiment.history.future[0].msg}"`
         }
     })
-
-    let prompts = $state({
-        NEW: false,
-        OPEN: false,
-        PYCOMPILE: false,
-        PYRUN: false
-    });
 </script>
 
 <Ribbon>
     <Menu />
     
     <RibbonSection label={translate("File")} icon="/icons/rbn-file.svg">
-        <IconButton 
+        <Button
             icon="/icons/btn-new.svg" 
-            label={translate("New file")} 
-            onclick={(evt) => prompts.NEW = true}
-            borderless
+            tooltip={translate("New file")} 
+            action="new"
+            ghost
+            tight
         />
         <SavePrompt
             bind:shown={prompts.NEW}
             action={file_new}
-        />  
-        <IconButton 
-            icon="/icons/btn-open.svg" 
-            label={translate("Open file")} 
-            onclick={(evt) => prompts.OPEN = true} 
-            borderless
         />
+        <Button
+            icon="/icons/btn-open.svg"
+            tooltip={translate("Open file")}
+            action="open"
+            ghost
+            tight
+        />
+        {#if !electron}
+            <Button
+                icon="/icons/rbn-file.svg"
+                tooltip={translate("Select experiment folder for resources")}
+                action="selectFolder"
+                ghost
+                tight
+            />
+        {/if}
         <SavePrompt
             bind:shown={prompts.OPEN}
             action={file_open}
         />
-        <IconButton 
+        <Button
             icon="/icons/btn-save.svg" 
-            label={translate("Save file")} 
-            onclick={file_save}
-            disabled={!current.experiment.history.past.length && current.experiment.file.file} 
-            borderless
+            tooltip={translate("Save file")} 
+            action="save"
+            ghost
+            tight
         />
-        <IconButton 
-            icon="/icons/btn-saveas.svg" 
-            label={translate("Save file as")}
-            onclick={file_save_as} 
-            borderless
+        <Button
+            icon="/icons/btn-saveas.svg"
+            tooltip={translate("Save file as")}
+            action="saveAs"
+            ghost
+            tight
         />
     </RibbonSection>
 
     <RibbonSection label={translate("Edit")} icon="/icons/rbn-edit.svg">
-        <IconButton 
+        <Button
             icon="/icons/btn-undo.svg" 
-            label={translate("Undo")} 
-            onclick={undo} 
-            disabled={!current.experiment.file.file || !current.experiment.history.past.length} 
-            borderless
+            tooltip={translate("Undo")} 
+            action="undo"
+            ghost
+            tight
         />
-        <IconButton 
+        <Button
             icon="/icons/btn-redo.svg" 
-            label={translate("Redo")} 
-            onclick={redo} 
-            disabled={!current.experiment.file.file || !current.experiment.history.future.length} 
-            borderless
+            tooltip={translate("Redo")} 
+            action="redo"
+            ghost
+            tight
         />
-        <IconButton 
+        <Button
             icon="/icons/btn-find.svg" 
-            label={translate("Find")} 
+            tooltip={translate("Find")} 
             onclick={() => show.findDlg = true}
-            borderless
+            ghost
+            tight
         />
         <FindDialog
             bind:shown={show.findDlg}
-        ></FindDialog>
+        />
     </RibbonSection>
     
     <RibbonSection label={translate("Experiment")} icon="/icons/rbn-experiment.svg">
         {#if python?.ready}
-            <IconButton
+            <Button
                 icon="/icons/btn-monitors.svg"
-                label={translate("Open the monitor center")}
+                tooltip={translate("Open the monitor center")}
                 onclick={(evt) => show.monitorCenterDlg = true}
-                borderless
-            ></IconButton>
+                ghost
+                tight
+            />
             <MonitorCenterDlg
                 bind:shown={show.monitorCenterDlg}
             />
-            <IconButton
+            <Button
                 icon="/icons/btn-devices.svg"
-                label={translate("Open the device manager")}
+                tooltip={translate("Open the device manager")}
                 onclick={(evt) => show.deviceMgrDlg = true}
-                borderless
-            ></IconButton>
+                ghost
+                tight
+            />
             <DeviceManagerDialog
                 bind:shown={show.deviceMgrDlg}
             />
         {/if}
 
-        <IconButton 
+        <Button
             icon="/icons/btn-settings.svg" 
-            label={translate("Experiment settings")} 
-            onclick={(evt) => show.settingsDlg = true}
-            disabled={current.experiment === null}
-            borderless
+            tooltip={translate("Experiment settings")} 
+            onclick={(evt) => {
+                current.dialog = current.experiment.settings.id
+                current.dialogShown = true
+            }}
+            disabled={!current.experiment.settings}
+            data-testid="experiment-settings-btn"
+            ghost
+            tight
         />
-        {#if current.experiment !== null }
-            <ParamsDialog
-                element={current.experiment.settings}
-                bind:shown={show.settingsDlg}
-            />
-        {/if}
         <SwitchButton 
             labels={[translate("Pilot"), translate("Run")]} 
-            tooltip={current.experiment?.pilotMode ? "Experiment will run in pilot mode" : "Experiment will run in run mode"}
-            bind:value={
-                () => !current.experiment.pilotMode,
-                (value) => {
-                    // update history
-                    current.experiment.history.update(`toggle pilot mode`)
-                    // set pilot mode
-                    current.experiment.setPilotMode(!value);
-                }
-            } 
-            disabled={current.experiment === null}
+            tooltip={current.experiment?.pilotMode ? translate("Experiment will run in pilot mode") : translate("Experiment will run in run mode")}
+            action="togglePiloting"
+            value={!current.experiment.pilotMode}
         />  
         
         {#if python?.ready}
-            <IconButton 
+            <Button
                 icon="/icons/btn-send{current.experiment.pilotMode ? "pilot" : "run"}.svg" 
-                label={translate("Send experiment to runner")} 
-                onclick={sendToRunner}
-                disabled={!current.experiment.file.file}
-                borderless
+                tooltip={translate("Send experiment to runner")} 
+                action="sendToRunner"
+                ghost
+                tight
             /> 
         {/if}
     </RibbonSection>
 
-    {#if !electron}
-        <RibbonSection label={translate("Browser")} icon="/icons/rbn-browser.svg">
-            <IconButton
-                icon="/icons/btn-runjs.svg"
-                label={translate("Compile to JS and preview in a new tab")}
-                onclick={runJS}
-                disabled={current.experiment === null}
-                borderless
-            />
-            <IconButton
-                icon="/icons/btn-compilejs.svg"
-                label={translate("Export official browser files (JS, HTML, PsychoJS library)")}
-                onclick={(evt) => show.webExportDlg = true}
-                disabled={current.experiment === null}
-                borderless
-            />
-            <IconButton
-                icon="/icons/btn-open.svg"
-                label={translate("Manage browser files")}
-                onclick={(evt) => show.webfsManager = true}
-                borderless
-            />
-        </RibbonSection>
-    {/if}
-
-    {#if python?.ready}
+    {#if !electron || python?.ready}
         <RibbonSection label={translate("Desktop")} icon="/icons/rbn-desktop.svg">
-            <IconButton 
+            <Button
                 icon="/icons/btn-compilepy.svg" 
-                label={translate("Write experiment as a .py file")} 
-                onclick={evt => compilePython()}
-                disabled={!current.experiment.file.file}
+                tooltip={translate("Write experiment as a .py file")} 
+                action="compilePython"
                 bind:awaiting={awaiting.compilepy}
-                borderless
+                ghost
+                tight
             /> 
-            <IconButton 
-                icon="/icons/btn-{current.experiment.pilotMode ? "pilot" : "run"}py.svg" 
-                label={current.experiment.pilotMode ? translate("Pilot experiment locally") : translate("Run experiment locally")}
-                onclick={evt => runPython()}
-                disabled={!current.experiment.file.file}
-                bind:awaiting={awaiting.runpy}
-                cancel={evt => stopPython()}
-                borderless
-            />
+            {#if python}
+                <Button
+                    icon="/icons/btn-{current.experiment.pilotMode ? "pilot" : "run"}py.svg"
+                    tooltip={current.experiment.pilotMode ? translate("Pilot experiment locally") : translate("Run experiment locally")}
+                    action="runPython"
+                    bind:awaiting={awaiting.runpy}
+                    cancel={evt => callbacks.stopPython.fcn()}
+                    ghost
+                    tight
+                />
+            {/if}
         </RibbonSection>
 
         <RibbonSection label={translate("Browser")} icon="/icons/rbn-browser.svg">
-            <IconButton 
-                    icon="/icons/btn-compilejs.svg" 
-                    label={translate("Write experiment as a .js file")} 
-                    onclick={(evt) => compileJS()}
-                    disabled={!current.experiment.file.file}
-                    bind:awaiting={awaiting.compilejs}
-                    borderless
-                />
-                <IconButton 
-                    icon="/icons/btn-{current.experiment.pilotMode ? "pilot" : "run"}js.svg" 
-                    label={current.experiment.pilotMode ? translate("Pilot experiment in browser") : translate("Run experiment in browser")}
-                    onclick={(evt) => runJS()}
-                    disabled={!current.experiment.file.file || (!current.experiment.pilotMode && !current.project)}
-                    bind:awaiting={awaiting.runjs}
-                    borderless
-                />
+            <Button
+                icon="/icons/btn-compilejs.svg"
+                tooltip={translate("Write experiment as a .js file")}
+                action="compileJS"
+                bind:awaiting={awaiting.compilejs}
+                ghost
+                tight
+            />
+            <Button
+                icon="/icons/btn-{localPreview ? "pilot" : "run"}js.svg"
+                tooltip={localPreview ? translate("Pilot experiment in browser") : translate("Run experiment in browser")}
+                action="runJS"
+                bind:awaiting={awaiting.runjs}
+                ghost
+                tight
+            />
         </RibbonSection>
     {/if}
-
-    <!-- <RibbonSection id=browser label=Browser icon="/icons/rbn-browser.svg">
-        <IconButton 
-            id="ribbon-btn-sync" 
-            icon="/icons/btn-sync.svg" 
-            label={translate("Sync to Pavlovia")} 
-        />
-    -->
 
     {#if git}
         <RibbonSection label={translate("Pavlovia")} icon="/icons/rbn-pavlovia.svg">
-            
+        
             <PavloviaSync>
                 {#snippet button(sync)}
-                    <IconButton 
-                        icon="/icons/btn-sync.svg" 
-                        label={translate("Sync experiment")} 
+                    <Button
+                        icon="/icons/btn-sync.svg"
+                        tooltip={translate("Sync experiment")}
                         onclick={(evt) => sync(
-                            $state.snapshot(current.experiment.file.parent), 
-                            $state.snapshot(current.user),
-                            true
+                            $state.snapshot(current.experiment.file.parent),
+                            $state.snapshot(current.user)
                         )}
                         disabled={!current.user || !current.experiment.file.file}
-                        borderless
+                        ghost
+                        tight
                     />
                 {/snippet}
             </PavloviaSync>
@@ -300,38 +246,33 @@
 
     <RibbonGap></RibbonGap>
 
-    <RibbonSection label=Views icon="/icons/rbn-windows.svg">
-        <IconButton 
+    <RibbonSection label={translate("Views")} icon="/icons/rbn-windows.svg">
+        <Button
             icon="/icons/btn-builder.svg" 
-            label={translate("Builder view")} 
-            onclick={(evt) => showWindow("builder")} 
-            borderless
+            tooltip={translate("Builder view")} 
+            action="showBuilder"
             disabled
+            ghost
+            tight
         />
-        <IconButton 
+        <Button
             icon="/icons/btn-coder.svg" 
-            label={translate("Coder view")} 
-            onclick={(evt) => showWindow("coder")} 
-            borderless
+            tooltip={translate("Coder view")} 
+            action="showCoder"
+            ghost
+            tight
         />
         {#if electron}
-            <IconButton 
+            <Button
                 icon="/icons/btn-runner.svg" 
-                label={translate("Runner view")} 
-                onclick={(evt) => showWindow("runner")} 
-                borderless
+                tooltip={translate("Runner view")} 
+                action="showRunner"
+                ghost
+                tight
             />
         {/if}
     </RibbonSection>
 </Ribbon>
-
-<ExportDialog
-    experiment={current.experiment}
-    bind:shown={show.webExportDlg}
-/>
-<WebFSFileManager
-    bind:shown={show.webfsManager}
-/>
 
 <style>
     .padded {

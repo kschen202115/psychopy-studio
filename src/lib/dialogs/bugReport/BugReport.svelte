@@ -1,7 +1,7 @@
 <script>
-    import { Dialog, MessageDialog } from "$lib/utils/dialog";
+    import { Dialog, MessageDialog, DialogButton } from "$lib/ui/dialog";
     import { browseFileSave, writeFile } from "$lib/utils/files.js"
-    import { Button } from "$lib/utils/buttons";
+    import { Button } from "$lib/ui/button";
     import { Experiment } from "$lib/experiment";
     import { electron } from "$lib/globals.svelte";
     import path from "path-browserify";
@@ -82,10 +82,6 @@
 
 <Dialog
     title={translate("Submit bug report")}
-    buttons={{
-        OK: submit,
-        CANCEL: evt => {}
-    }}
     onopen={populate}
     bind:shown={shown}
     shrink
@@ -121,6 +117,13 @@
             </select>
         </div>
     </div>
+    {#snippet buttons()}
+        <DialogButton
+            action=OK
+            onclick={submit}
+        />
+        <DialogButton action=CANCEL />
+    {/snippet}
 </Dialog>
 
 <MessageDialog
@@ -130,11 +133,11 @@
     <pre>{err.ECODE}: {err.message}</pre>
     <p>{translate("Click below to download the report so you can send it manually:")}</p>
     <Button 
-        label="Download"
+        label={translate("Download")}
         icon="/icons/btn-download.svg"
         onclick={evt => browseFileSave(
             [
-                { description: "JSON file", accept: {"text/json": [".json"]} }
+                { description: translate("JSON file"), accept: {"text/json": [".json"]} }
             ],
             "./bug_report.json"
         ).then(

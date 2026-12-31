@@ -1,14 +1,4 @@
-/**
- * Official PsychoPy backend client.
- *
- * Transport is now an in-browser Pyodide Web Worker (no server process): the
- * worker runs the same official_core.handle_command used by the legacy
- * WebSocket dev server. The public API below is unchanged so callers
- * (export.js, experiment.svelte.js, profiles.svelte.js) need no edits.
- */
-
-// kept for backwards-compatible imports; no longer used for transport.
-export const DEFAULT_OFFICIAL_BACKEND_URL = "pyodide://in-browser";
+import { base } from "$app/paths";
 
 function commandId() {
     if (typeof crypto !== "undefined" && crypto.randomUUID) {
@@ -70,7 +60,7 @@ function getWorker() {
 }
 
 export function sendOfficialBackendCommand(command, kwargs = {}, options = {}) {
-    const { timeout = 120000 } = options;
+    const { timeout = 120000, args = [] } = options;
 
     if (!isOfficialBackendClientAvailable()) {
         return Promise.reject(new Error(
@@ -85,37 +75,13 @@ export function sendOfficialBackendCommand(command, kwargs = {}, options = {}) {
             reject(new Error(`Official PsychoPy backend timed out while running ${command}.`));
         }, timeout);
         pending.set(id, { resolve, reject, timer });
-        w.postMessage({ id, command, args: [], kwargs });
+        try {
+            const root = new URL(`${base}/`, document.baseURI).href;
+            w.postMessage({ id, command, args, kwargs, root });
+        } catch (error) {
+            clearTimeout(timer);
+            pending.delete(id);
+            reject(error);
+        }
     });
-}
-
-export async function roundtripPsyexp({ psyexpContent, psyexpPath, resources } = {}, options = {}) {
-    return await sendOfficialBackendCommand("roundtripPsyexp", {
-        psyexpContent,
-        psyexpPath,
-        resources,
-    }, options);
-}
-
-export async function compilePsychoJS({ psyexpContent, psyexpPath, outfile, resources } = {}, options = {}) {
-    return await sendOfficialBackendCommand("compilePsychoJS", {
-        psyexpContent,
-        psyexpPath,
-        outfile,
-        resources,
-    }, options);
-}
-
-/**
- * Import a conditions file (csv/xlsx) through official psychopy.data.importConditions,
- * matching the desktop liaison call. The backend is sandboxed and cannot read WebFS,
- * so the file content must be supplied via `resources` (keyed by `fileName`).
- * Returns [trialList, fieldNames].
- */
-export async function importConditions({ fileName, resources, returnFieldNames = true } = {}, options = {}) {
-    return await sendOfficialBackendCommand("importConditions", {
-        fileName,
-        returnFieldNames,
-        resources,
-    }, options);
 }

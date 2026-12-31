@@ -1,9 +1,10 @@
 <script>
-    import { MessageArray, Message } from "$lib/utils/message";
-    import { MessageDialog } from "$lib/utils/dialog";
-    import { CodeOutput } from "$lib/utils/code";
+    import { MessageArray, Message } from "$lib/ui/message";
+    import { MessageDialog, DialogButton } from "$lib/ui/dialog";
+    import { CodeOutput } from "$lib/ui/code";
     import { python } from "$lib/globals.svelte.js";
     import { translate } from "$lib/translation";
+    import { onMount } from "svelte";
 
     let {
         enabled=$bindable()
@@ -21,10 +22,16 @@
             })
         }
     }
-    // listen to Python stderr
-    python.output.stderr.listen(listener)
-    // listen for Liaison too
-    python.liaison.listen("error", listener)
+    onMount(() => {
+        let unlisteners = [
+            // listen to stderr from the app's own Python processes (not scripts/experiments)
+            python.output.app.stderr.listen(listener),
+            // listen for Liaison too
+            python.liaison.listen("error", listener)
+        ]
+
+        return () => unlisteners.forEach(unlisten => unlisten())
+    })
 </script>
 
 
@@ -35,18 +42,22 @@
                 message={translate("Python error, click to show")}
                 icon="/icons/sym-error.svg"
                 onclick={evt => errors[i].showDlg = true}
+                ondismiss={evt => errors[i].dismissed = true}
             />
             <MessageDialog
                 title={translate("Python error")}
                 bind:shown={errors[i].showDlg}
-                buttons={{
-                    OK: evt => errors[i].dismissed = true,
-                    CANCEL: evt => {}
-                }}
             >
                 <div class=output-container>
                     <CodeOutput value={errors[i].message} />
                 </div>
+                {#snippet buttons()}
+                    <DialogButton
+                        action=OK
+                        onclick={evt => errors[i].dismissed = true}
+                    />
+                    <DialogButton action=CANCEL />
+                {/snippet}
             </MessageDialog>
         {/if}
     {/each}
@@ -56,5 +67,6 @@
     .output-container {
         position: relative;
         height: 40rem;
+        min-width: 55rem;
     }
 </style>

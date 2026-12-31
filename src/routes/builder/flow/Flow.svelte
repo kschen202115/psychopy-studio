@@ -4,7 +4,7 @@
     import RoutineNode from './Routine.svelte';
     import EntryPoint from './EntryPoint.svelte';
     import { getContext } from "svelte";
-    import { Icon } from "$lib/utils/icons";
+    import { Icon } from "$lib/ui/icon";
     
     let current = getContext("current");
 
@@ -27,7 +27,7 @@
                     {#if emt instanceof FlowLoop}
                         <LoopNode bind:element={emt} />
                     {:else}
-                        <RoutineNode bind:element={emt} />
+                        <RoutineNode bind:element={emt.element} index={emt.index} />
                     {/if}
                 </div>
             {/each}

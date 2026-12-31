@@ -1,7 +1,7 @@
 <script>
     import { python } from "$lib/globals.svelte.js";
-    import { CompactButton } from "$lib/utils/buttons";
-    import { CodeOutput, CodeInput } from "$lib/utils/code";
+    import { Button } from "$lib/ui/button";
+    import { CodeOutput, CodeInput } from "$lib/ui/code";
     import { translate } from "$lib/translation";
 
     let {
@@ -25,10 +25,11 @@
             bind:value={output.content}
         >
             {#snippet ctrls()}
-                <CompactButton
+                <Button
                     icon="/icons/btn-clear.svg"
                     onclick={evt => output.content = ""}
                     tooltip={translate("Clear output")}
+                    small
                 />
             {/snippet}
         </CodeOutput>
@@ -36,7 +37,7 @@
     <CodeInput 
         bind:value={input.present}
         label={translate("Python shell input")}
-        onsubmit={evt => {
+        onsubmit={async evt => {
             // get command
             let cmd = $state.snapshot(input.present)
             // send message
@@ -47,7 +48,7 @@
             input.future = []
             input.present = ""
             // show resp
-            resp.then(
+            await resp.then(
                 resp => output.content += resp.join("\n") + "\n"
             ).catch(
                 err => console.log(err)
@@ -78,15 +79,19 @@
 
 <style>
     .shell-ctrl {
+        display: grid;
+        position: relative;
         height: 100%;
-        display: flex;
-        flex-direction: column;
+        width: 100%;
+        grid-template-rows: minmax(0, 1fr) min-content;
         justify-content: stretch;
         gap: .5rem;
     }
 
     .output {
-        flex-grow: 1;
         padding: .5rem;
+        box-sizing: border-box;
+        min-height: 0;
+        min-width: 0;
     }
 </style>

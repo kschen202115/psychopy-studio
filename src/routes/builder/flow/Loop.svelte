@@ -1,21 +1,18 @@
 <script>
-    import Dialog from '$lib/utils/dialog/Dialog.svelte';
-    import { Menu, MenuItem } from "$lib/utils/menu"
-    import { ParamsNotebook } from '$lib/paramCtrls/index.js';
+    import { translate } from "$lib/translation";
+    import { Menu, MenuItem } from "$lib/ui/menu"
     import { FlowLoop } from "$lib/experiment/flow.svelte.js";
     import Loop from "./Loop.svelte"
     import RoutineNode from './Routine.svelte';
     import EntryPoint from './EntryPoint.svelte'
     import { getContext } from "svelte";
-    import { Icon } from "$lib/utils/icons";
+    import { Icon } from "$lib/ui/icon";
     
     let current = getContext("current");
 
     let {
         element=$bindable()
     } = $props()
-
-    let showDialog = $state(false);
 
     let showContextMenu = $state(false);
     let contextMenuPos = $state({
@@ -27,34 +24,12 @@
         // update history
         current.experiment.history.update(`remove ${element.name}`);
         // remove from flow
-        if (current.experiment.flow.flat.includes(element.initiator)) {
-            current.experiment.flow.flat.splice(
-                current.experiment.flow.flat.indexOf(element.initiator), 
-                1
-            )
-        }
-        if (current.experiment.flow.flat.includes(element.terminator)) {
-            current.experiment.flow.flat.splice(
-                current.experiment.flow.flat.indexOf(element.terminator), 
-                1
-            )
-        }
+        current.experiment.flow.removeLoop(element.initiator);
     }
 
     let edgeHovered = $state({
         left: false,
         right: false
-    })
-
-    let valid = $derived(
-        Object.values(element.params).every(
-            param => param.valid?.value
-        )
-    )
-
-    let btnsDisabled = $derived({
-        OK: !valid,
-        APPLY: !valid
     })
 </script>
 
@@ -65,7 +40,10 @@
     {#if element}
         <button
             class=loop-name
-            onclick={(evt) => showDialog = true}
+            onclick={(evt) => {
+                current.dialog = element.initiator.id
+                current.dialogShown = true
+            }}
             oncontextmenu={(evt) => {
                 evt.preventDefault();
                 // show menu
@@ -97,7 +75,7 @@
             {#if element.routines[i] instanceof FlowLoop}
                 <Loop bind:element={element.routines[i]} />
             {:else}
-                <RoutineNode bind:element={element.routines[i]} />
+                <RoutineNode bind:element={element.routines[i].element} index={element.routines[i].index} />
             {/if}
         {/each}
     {/if}
@@ -126,31 +104,11 @@
 >
     <MenuItem 
         icon="/icons/btn-delete.svg"
-        label="Delete Loop"
+        label={translate("Delete Loop")}
         onclick={removeLoop}
     />
 </Menu>
 
-<!-- dialog to open when clicked on -->
-<Dialog 
-    id="loop-{element.name}" 
-    title={element.name}
-    bind:shown={showDialog} 
-    onopen={() => element.initiator.restore.set()}
-    buttons={{
-        OK: (evt) => {},
-        APPLY: (evt) => element.initiator.restore.mark(),
-        CANCEL: (evt) => element.initiator.restore.apply(), 
-    }}
-    buttonsDisabled={btnsDisabled}
->
-    <ParamsNotebook 
-        element={
-            element instanceof FlowLoop ? element.initiator : element
-        } 
-        bind:valid={valid}
-    />
-</Dialog>
 
 <style>
     .loop {

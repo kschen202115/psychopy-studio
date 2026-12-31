@@ -1,9 +1,10 @@
 <script>
     import { electron } from "$lib/globals.svelte";
-    import { CompactButton } from "$lib/utils/buttons";
+    import { Button } from "$lib/ui/button";
     import path from "path-browserify";
     import { getContext } from "svelte";
     import { translate } from "$lib/translation";
+    import callbacks from "../callbacks.svelte.js";
 
     let {
         value=$bindable(),
@@ -22,24 +23,18 @@
         aria-label={translate("Current file path")}
         disabled 
     />
-    <CompactButton 
+    <Button
         icon="/icons/btn-open.svg"
         tooltip={translate("Open folder...")}
         onclick={async evt => {
-            // get folder path from electron dialog
-            let folder = await electron.files.openDialog({
-                properties: ["openDirectory"]
-            })
-            // abort if no file
-            if (folder === undefined) {
-                return
-            }
-            // set value
-            value = folder[0]
-            onchange($state.snapshot(value))
+            // open using standard callback
+            let value = callbacks.folderOpen.fcn()
+            // execute onchange function
+            onchange(value)
         }}
+        small
     />
-    <CompactButton 
+    <Button
         icon="/icons/btn-dirup.svg"
         tooltip={translate("Up to parent directory")}
         onclick={evt => {
@@ -47,8 +42,9 @@
             value = path.dirname(value)
             onchange($state.snapshot(value))
         }}
+        small
     />
-    <CompactButton 
+    <Button
         icon="/icons/btn-target.svg"
         tooltip={translate("Navigate to current file")}
         onclick={evt => {
@@ -57,10 +53,14 @@
             onchange($state.snapshot(value))
         }}
         disabled={current.pages[current.tab] === undefined}
+        small
     />
 </div>
 
 <style>
+    input {
+        color:var(--text);
+    }
     .dir-ctrl {
         display: flex;
         flex-direction: row;

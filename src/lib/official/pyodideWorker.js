@@ -19,8 +19,7 @@ import officialCoreSource from "../../../web_backend/official_core.py?raw";
 
 // self-hosted pyodide runtime + numpy (fetch_runtime.sh) — no external CDN at
 // run time. All other python deps are vendored in the archive (no micropip).
-const PYODIDE_BASE = "/pyodide/runtime/";
-const ARCHIVE_URL = "/pyodide/psychopy-core.zip";
+let root;
 
 // heavy/native libs psychopy imports at load but the compile path never calls;
 // stubbed as real (type-safe) classes so isinstance()/attr-chains don't crash.
@@ -29,7 +28,7 @@ const ARCHIVE_URL = "/pyodide/psychopy-core.zip";
 // through it, so it must be available before the first command.
 const STUB_ROOTS = ["scipy", "dukpy", "serial"];
 
-let pyodide = null;
+let runtime = null;
 let initPromise = null;
 
 function status(phase, detail) {
@@ -58,17 +57,18 @@ async function importModuleWithMime(url) {
 }
 
 async function init() {
+  const PYODIDE_BASE = new URL("pyodide/runtime/", root).href;
   status("pyodide", "loading runtime");
   const { loadPyodide } = await importModuleWithMime(`${PYODIDE_BASE}pyodide.mjs`);
-  pyodide = await loadPyodide({ indexURL: PYODIDE_BASE });
+  runtime = await loadPyodide({ indexURL: PYODIDE_BASE });
 
   status("packages", "numpy + pandas");
   // pandas (+ numpy) up front so conditions files (csv/xlsx) read the same as
   // desktop. openpyxl for xlsx is pure-python and comes from the archive below.
-  await pyodide.loadPackage(["numpy", "pandas"]);
+  await runtime.loadPackage(["numpy", "pandas"]);
 
   status("env", "stubs + platform shim");
-  pyodide.runPython(`
+  runtime.runPython(`
 import sys, types, importlib.abc, importlib.machinery, platform
 # pyodide runs on emscripten; psychopy keys prefs off platform.system() and has
 # no Emscripten.spec. Present as Linux so Linux.spec loads. (env shim only.)
@@ -99,14 +99,16 @@ sys.meta_path.insert(0, _StubFinder())
 `);
 
   status("psychopy", "downloading core archive");
-  const buf = await (await fetch(ARCHIVE_URL)).arrayBuffer();
-  const sitePkgs = pyodide.runPython("import site; site.getsitepackages()[0]");
+  const archive = await fetch(new URL("pyodide/psychopy-core.zip", root));
+  if (!archive.ok) throw new Error(`PsychoPy core download failed (${archive.status})`);
+  const buf = await archive.arrayBuffer();
+  const sitePkgs = runtime.runPython("import site; site.getsitepackages()[0]");
   status("psychopy", "unpacking");
-  pyodide.unpackArchive(buf, "zip", { extractDir: sitePkgs });
+  runtime.unpackArchive(buf, "zip", { extractDir: sitePkgs });
 
   status("core", "loading official_core");
-  pyodide.FS.writeFile("/home/pyodide/official_core.py", officialCoreSource);
-  pyodide.runPython(`
+  runtime.FS.writeFile("/home/pyodide/official_core.py", officialCoreSource);
+  runtime.runPython(`
 import sys
 sys.path.insert(0, "/home/pyodide")
 import official_core
@@ -115,7 +117,7 @@ import official_core
   status("ready", "warming up (import psychopy.experiment)");
   // force the heavy psychopy import now so the first real command is fast. pandas
   // is already loaded, so psychopy.data.utils binds the real pandas/openpyxl here.
-  pyodide.runPython("import psychopy.experiment")
+  runtime.runPython("import psychopy.experiment")
   postMessage({ type: "ready" });
 }
 
@@ -130,12 +132,20 @@ function ensureInit() {
 async function runCommand(id, command, args, kwargs) {
   await ensureInit();
   // call official_core.handle_command(command, args, kwargs); marshal via JSON
-  const handle = pyodide.runPython(`
-import json, official_core
+  const handle = runtime.runPython(`
+import json, official_core, tempfile
 def _bridge(command, args_json, kwargs_json):
     args = json.loads(args_json); kwargs = json.loads(kwargs_json)
     try:
-        resp = official_core.handle_command(command, args, kwargs)
+        # Keep temporary experiments and conditions out of the long-lived
+        # worker filesystem after the result has been read into memory.
+        with tempfile.TemporaryDirectory() as work:
+            previous = tempfile.tempdir
+            try:
+                tempfile.tempdir = work
+                resp = official_core.handle_command(command, args, kwargs)
+            finally:
+                tempfile.tempdir = previous
         return json.dumps({"ok": True, "response": official_core.json_safe(resp)})
     except official_core.OfficialBackendError as e:
         return json.dumps({"ok": False, "error": e.as_dict()})
@@ -146,16 +156,19 @@ def _bridge(command, args_json, kwargs_json):
             "traceback": traceback.format_exc(limit=12)}})
 _bridge
 `);
-  const out = JSON.parse(
-    handle(command, JSON.stringify(args || []), JSON.stringify(kwargs || {}))
-  );
-  handle.destroy();
+  let out;
+  try {
+    out = JSON.parse(handle(command, JSON.stringify(args || []), JSON.stringify(kwargs || {})));
+  } finally {
+    handle.destroy();
+  }
   if (out.ok) postMessage({ id, ok: true, response: out.response });
   else postMessage({ id, ok: false, error: out.error });
 }
 
 onmessage = async (ev) => {
   const data = ev.data || {};
+  root ??= data.root;
   if (data.type === "init") { ensureInit().catch(() => {}); return; }
   const { id, command, args, kwargs } = data;
   try {

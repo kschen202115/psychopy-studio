@@ -1,6 +1,6 @@
 <script>
-    import { Dialog } from "$lib/utils/dialog";
-    import { Notebook, NotebookPage } from "$lib/utils/notebook";
+    import { Dialog, DialogButton } from "$lib/ui/dialog";
+    import { Notebook, NotebookPage } from "$lib/ui/notebook";
     import NamedColor from "./NamedColor.svelte";
     import HexColor from "./HexColor.svelte";
     import RgbColor from "./RgbColor.svelte";
@@ -27,30 +27,19 @@
         color: $state.snapshot(value),
         space: $state.snapshot(space)
     };
+
+    function apply(evt) {
+        restore = {
+            color: $state.snapshot(value),
+            space: $state.snapshot(space)
+        }
+    }
 </script>
 
 <Dialog
-    id=color-picker
+    data-testid=color-picker
     title={translate("Color Picker")}
-    onopen={evt => restore = {
-        color: $state.snapshot(value),
-        space: $state.snapshot(space)
-    }}
-    buttons={{
-        OK: evt => restore = {
-            color: $state.snapshot(value),
-            space: $state.snapshot(space)
-        },
-        APPLY: evt => restore = {
-            color: $state.snapshot(value),
-            space: $state.snapshot(space)
-        },
-        CANCEL: evt => {
-            value = restore.color;
-            space = restore.space;
-        }
-    }}
-    buttonsDisabled={buttonsDisabled}
+    onopen={apply}
     bind:shown={shown}
 >
     <div class=page>
@@ -63,26 +52,46 @@
                 ["dkl", DklColor],
                 ["hsv", HsvColor],
                 ["lms", LmsColor]
-            ] as [thisSpace, Component]}
-                {#if allowedSpaces.includes(thisSpace)}
-                    <NotebookPage
-                        label={thisSpace}
-                        bind:selected={
-                            () => space === thisSpace,
-                            (value) => space = thisSpace
-                        }
-                    >
-                        <div class=page>
-                            <Component 
-                                bind:value={value} 
-                                target={target}
-                            />
-                        </div>
-                    </NotebookPage>
-                {/if}
+            ].filter(
+                ([thisSpace]) => allowedSpaces.includes(thisSpace)
+            ) as [thisSpace, Component], i}
+                <NotebookPage
+                    label={thisSpace}
+                    bind:selected={
+                        () => space === thisSpace,
+                        (value) => space = thisSpace
+                    }
+                    initial={i===0}
+                >
+                    <div class=page>
+                        <Component 
+                            bind:value={value} 
+                            target={target}
+                        />
+                    </div>
+                </NotebookPage>
             {/each}
         </Notebook>
     </div>
+    {#snippet buttons()}
+        <DialogButton
+            action=OK
+            onclick={apply}
+            disabled={buttonsDisabled.OK}
+        />
+        <DialogButton
+            action=APPLY
+            onclick={apply}
+            disabled={buttonsDisabled.APPLY}
+        />
+        <DialogButton
+            action=CANCEL
+            onclick={evt => {
+                value = restore.color;
+                space = restore.space;
+            }}
+        />
+    {/snippet}
 </Dialog>
 
 <style>

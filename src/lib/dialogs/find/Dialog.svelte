@@ -1,8 +1,10 @@
 <script>
-    import { ToggleButton } from "$lib/utils/buttons";
-    import { Dialog } from "$lib/utils/dialog"
-    import { ParamsDialog } from "$lib/paramCtrls";
-    import { current } from "../../../routes/builder/globals.svelte";
+    import { Button, ToggleButton } from "$lib/ui/button";
+    import { Icon } from "$lib/ui/icon";
+    import { SearchCtrl } from "$lib/ui/input";
+    import { Dialog } from "$lib/ui/dialog";
+    import { Breadcrumbs } from "$lib/ui/breadcrumbs";
+    import { getContext } from "svelte";
     import { translate } from "$lib/translation";
 
     let {
@@ -12,104 +14,72 @@
         children=undefined
     } = $props();
 
-    let useRegex = $state(false)
-    let caseSensitive = $state(false)
     let searchTerm = $state("");
+    let current = getContext("current");
 
     let results = $derived(
-        current.experiment.search(searchTerm, useRegex, caseSensitive)
+        current.experiment.search(searchTerm, params.useRegex, params.caseSensitive)
     )
 
-    let dialog = $state({
-        shown: false,
-        element: undefined
-    });
+    let params = $state({
+        useRegex: false,
+        caseSensitive: false
+    })
+
+    // how many characters should surround each result?
+    let contextLength = {
+        surround: 32,
+        elipsis: 8
+    }
 
 </script>
 
 <Dialog
-    id=find-in-experiment
+    data-testid=find-in-experiment
     title={translate("Find in experiment...")}
     onopen={(evt) => searchTerm = ""}
-    buttons={{
-        OK: (evt) => {},
-    }}
     bind:shown={shown}
+    buttons={["OK"]}
+    width=65rem
 >
-    <div class=container>
-        <div
-            class=find-ctrls
+    <div class=container>  
+        <SearchCtrl 
+            bind:value={searchTerm}
+            bind:params={params}
         >
-            <input 
-                type=text 
-                placeholder={translate("Search...")}
-                class=search-bar
-                bind:value={searchTerm}
-            >
-            <ToggleButton 
-                bind:value={useRegex} 
-                icon="/icons/btn-regex.svg"
-                tooltip={translate("Use RegEx syntax")}
-            />
-            <ToggleButton 
-                bind:value={caseSensitive} 
-                icon="/icons/btn-case.svg"
-                tooltip={translate("Use case-sensitive searching")}
-            />
-        </div>
+            {#snippet ctrls(params)}
+                <ToggleButton 
+                    bind:value={params.useRegex} 
+                    icon="/icons/btn-regex.svg"
+                    tooltip={translate("Use RegEx syntax")}
+                    small
+                />
+                <ToggleButton 
+                    bind:value={params.caseSensitive} 
+                    icon="/icons/btn-case.svg"
+                    tooltip={translate("Use case-sensitive searching")}
+                    small
+                />
+            {/snippet}
+        </SearchCtrl>
+
         <div class=results-list>
             {#each results as result}
             <div
                 class=result-item
             >
-                <div class=item-breadcrumbs>
-                    {#if result.breadcrumbs.loop}
-                        <button 
-                            class=breadcrumb
-                            onclick={(evt) => {
-                                // open loop dialog
-                                dialog.element = result.breadcrumbs.loop
-                                dialog.shown = true
-                                // close this dialog
-                                shown = false;
-                            }}
-                        >{result.breadcrumbs.loop.name}</button>
-                    {/if}
-                    {#if result.breadcrumbs.routine}
-                        <button 
-                            class=breadcrumb
-                            onclick={(evt) => {
-                                // navigate to routine
-                                current.routine = result.breadcrumbs.routine
-                                // close this dialog
-                                shown = false;
-                            }}
-                        >{result.breadcrumbs.routine.name}</button>
-                    {/if}
-                    {#if result.breadcrumbs.component}
-                        >
-                        <button 
-                            class=breadcrumb
-                            onclick={(evt) => {
-                                // navigate to routine
-                                current.routine = result.breadcrumbs.component.routine
-                                // open component dialog
-                                dialog.element = result.breadcrumbs.component
-                                dialog.shown = true
-                                // close this dialog
-                                shown = false;
-                            }}
-                        >{
-                            ["RoutineSettingsComponent", "SettingsComponent"].includes(result.breadcrumbs.component.tag)
-                            ? "settings"
-                            : result.breadcrumbs.component.name
-                        }</button>
-                    {/if}
-                    {#if result.breadcrumbs.param}
-                        > {result.breadcrumbs.param.name}
-                    {/if}
-                </div>
-                <div class=item-content>{result.text.before}<b>{result.text.text}</b>{result.text.after}</div>
+                <pre class=item-content>
+<span class=elipsis-before>{result.text.before.slice(-contextLength.surround-contextLength.elipsis, -contextLength.surround)}</span>{result.text.before.slice(-contextLength.surround)}<b>{result.text.text}</b>{result.text.after.slice(0, contextLength.surround)}<span class=elipsis-after>{result.text.after.slice(contextLength.surround, contextLength.surround+contextLength.elipsis)}</span>
+                </pre>
+                <footer>
+                    <Breadcrumbs 
+                        param={result.breadcrumbs.param.name}
+                        element={result.breadcrumbs.loop?.name || result.breadcrumbs.component?.name}
+                        routine={result.breadcrumbs.routine?.name}
+                        experiment={current.experiment.file.file}
+                        onnavigate={(evt, target) => shown = false}
+                    />
+                </footer>
             </div>
             {/each}
         </div>
@@ -117,67 +87,18 @@
     {@render children?.()}
 </Dialog>
 
-<!-- dialog to view results -->
-{#if dialog.element}
-    <ParamsDialog 
-        element={dialog.element}
-        onclose={() => dialog.element = undefined}
-        bind:shown={dialog.shown} 
-    />
-{/if}
 
 <style>
-    button {
-        position: relative;
-        background-color: transparent;
-        border: 1px solid var(--overlay);
-        border-radius: .5rem;
-        transition: border-color .2s, box-shadow .2s, background-color .2s, color .2s;
-        box-shadow: 
-            inset -1px -1px 2px rgba(0, 0, 0, 0.025)
-        ;
-    }
-
-    button:disabled {
-        opacity: 50%;
-    }
-    button:enabled:hover,
-    button:enabled:focus {
-        outline: none;
-        border-color: var(--blue);
-        box-shadow: 
-            inset 1px 1px 10px rgba(0, 0, 0, 0.05)
-        ;
-    }
-    button:disabled {
-        opacity: 50%;
-    }
-    button:enabled:hover,
-    button:enabled:focus {
-        outline: none;
-        border-color: var(--blue);
-        box-shadow: 
-            inset 1px 1px 10px rgba(0, 0, 0, 0.05)
-        ;
-    }
 
     .container {
-        display: grid;
+        display: flex;
+        flex-direction: column;
         position: relative;
         grid-template-rows: min-content 1fr;
         padding: 1rem;
-        height: 100%;
+        min-width: 35rem;
         box-sizing: border-box;
         gap: 1rem;
-    }
-    .find-ctrls {
-        display: flex;
-        flex-wrap: nowrap;
-        gap: .5rem;
-    }
-    .search-bar {
-        flex-grow: 1;
-        min-width: 30rem;
     }
     .results-list {
         display: flex;
@@ -193,14 +114,9 @@
         display: grid;
         grid-template-rows: [breadcrumbs] min-content [content] min-content [end];
     }
-    .result-item .item-breadcrumbs {
-        grid-row-start: breadcrumbs;
-
-        display: flex;
-        flex-direction: row;
-        gap: .5rem;
-        margin: .5rem 0;
-        align-items: center;
+    .result-item footer {
+        border-top: 1px solid var(--overlay);
+        padding-top: .5rem;
     }
 
     .result-item .item-content {
@@ -214,7 +130,14 @@
         font-family: var(--mono);
     }
 
-    .breadcrumb {
-        padding: .25rem .5rem;
+    .elipsis-before {
+        background: linear-gradient(-90deg, var(--text-on-base), transparent);
+        background-clip: text;
+        color: transparent;
+    }
+    .elipsis-after {
+        background: linear-gradient(90deg, var(--text-on-base), transparent);
+        background-clip: text;
+        color: transparent;
     }
 </style>

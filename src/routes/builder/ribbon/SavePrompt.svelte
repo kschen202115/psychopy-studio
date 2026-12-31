@@ -1,7 +1,7 @@
 <script>
-    import { MessageDialog } from "$lib/utils/dialog";
+    import { MessageDialog, DialogButton } from "$lib/ui/dialog";
     import { getContext } from "svelte";
-    import { file_save } from "../callbacks.svelte.js";
+    import callbacks from "../callbacks.svelte.js";
     import { translate } from "$lib/translation";
 
     let current = getContext("current")
@@ -13,32 +13,28 @@
         shown=$bindable()
     } = $props()
 
-    $effect(() => {
-        if (shown && !current.experiment.history.past.length) {
-            // if shown when there are no changes, skip and go straight to the action
-            shown = false;
-            action()
-        }
-    })
 </script>
 
 {#if current.experiment.history.past.length}
     <MessageDialog
-        id=save-prompt
+        data-testid=save-prompt
         bind:shown={shown}
-        buttons={{
-            YES: (evt) => {
-                // if yes, save and do action
-                file_save()
-                action(evt)
-            },
-            NO: (evt) => {
-                // if no, just do action
-                action(evt)
-            },
-            CANCEL: (evt) => {},
-        }}
     >
         {translate("'{}' has unsaved changes, save now?").replace("{}", current.experiment.file.name)}
+        {#snippet buttons()}
+            <DialogButton
+                action=YES
+                onclick={async (evt) => {
+                    shown = false
+                    const saved = await callbacks.save.fcn()
+                    if (saved && !current.experiment.history.past.length) await action(evt)
+                }}
+            />
+            <DialogButton
+                action=NO
+                onclick={action}
+            />
+            <DialogButton action=CANCEL />
+        {/snippet}
     </MessageDialog>
 {/if}

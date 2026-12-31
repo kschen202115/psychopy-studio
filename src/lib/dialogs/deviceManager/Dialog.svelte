@@ -1,11 +1,12 @@
 <script>
-    import { Dialog } from "$lib/utils/dialog";
+    import { Dialog, DialogButton } from "$lib/ui/dialog";
     import DeviceDetails from "./DeviceDetails.svelte";
-    import { ButtonTab, Listbook, NotebookPage } from "$lib/utils/notebook";
+    import { ListDetail, ListDetailItem } from "$lib/ui/listdetail";
+    import { Button } from "$lib/ui/button";
     import { Device } from "$lib/experiment";
     import { devices, electron } from "$lib/globals.svelte";
     import AddDeviceDialog from "./addDevice/AddDeviceDialog.svelte";
-    import { pending } from "$lib/experiment/profiles.svelte";
+    import { profiles } from "$lib/experiment/profiles.svelte";
     import { onMount } from "svelte";
     import { translate } from "$lib/translation";
 
@@ -32,12 +33,27 @@
     )
 
     let restore = {
-        set: () => Object.values(devices).forEach(
-            (value) => value.restore.set()
-        ),
-        apply: () => Object.values(devices).forEach(
-            (value) => value.restore.apply()
-        ),
+        devices: {},
+        set: () => {
+            // remember which devices exist, so removed ones can be put back
+            restore.devices = {...devices}
+            Object.values(devices).forEach(
+                (value) => value.restore.set()
+            )
+        },
+        apply: () => {
+            // remove any devices added since the restore point
+            for (let key of Object.keys(devices)) {
+                if (!(key in restore.devices)) {
+                    delete devices[key]
+                }
+            }
+            // put back any devices removed since the restore point
+            Object.assign(devices, restore.devices)
+            Object.values(devices).forEach(
+                (value) => value.restore.apply()
+            )
+        },
     }
 
     let btnsDisabled = $derived({
@@ -51,7 +67,12 @@
             return
         }
         // wait for Python to have started so we have necessary class defs
-        await pending.devices.promise
+        try {
+            await profiles.devices.pending.promise
+        } catch (err) {
+            console.error("Can't load devices as device profiles failed to load.", err)
+            return
+        }
         // get devices file path
         let file = await electron.paths.devices();
         // make sure devices.json exists
@@ -90,7 +111,7 @@
         // get file handle from system dialog
         let handle = await window.showOpenFilePicker({
             types: [{
-                description: "PsychoPy Devices",
+                description: translate("PsychoPy Devices"),
                 accept: {
                     "application/json": [".json"]
                 }
@@ -118,7 +139,7 @@
         // open a file picker
         let handle = await window.showSaveFilePicker({
             types: [{
-                description: "PsychoPy Devices",
+                description: translate("PsychoPy Devices"),
                 accept: {
                     "application/json": [".json"]
                 }
@@ -152,103 +173,157 @@
             devices[key].fromJSON(dev)
             // set restore point
             devices[key].restore.set()
-            // select if nothing selected yet
-            if (currentDevice === undefined) {
-                currentDevice = devices[key]
-            }
         }
+    }
+
+    /**
+     * Remove a device
+     * 
+     * @param {string} key Key of the device to remove
+     */
+    function removeDevice(key) {
+        // if removing the selected device, clear selection
+        if (devices[key] === currentDevice) {
+            currentDevice = undefined
+        }
+        // remove
+        delete devices[key]
+    }
+
+    /**
+     * Remove the currently selected device
+     */
+    function removeCurrentDevice(evt) {
+        // find the key for the selected device
+        let key = Object.keys(devices).find(key => devices[key] === currentDevice)
+        if (key !== undefined) {
+            removeDevice(key)
+        }
+    }
+
+    function apply(evt) {
+        // set restore point
+        restore.set();
+        // save JSON
+        saveDevices();
     }
 </script>
 
 
 <Dialog
-    id="device-manager"
+    data-testid="device-manager"
     title={translate("Device manager")}
-    buttons={{
-        OK: evt => {
-            // set restore point
-            restore.set();
-            // save JSON
-            saveDevices();
-        },
-        APPLY: evt => {
-            // set restore point
-            restore.set();
-            // save JSON
-            saveDevices();
-        },
-        EXTRA: {
-            Export: saveDevicesFile
-        },
-        CANCEL: restore.apply,
-        HELP: ""
-    }}
-    buttonsDisabled={btnsDisabled}
     onopen={restore.set}
     bind:shown={shown}
 >
-    <div class=container>
-        <Listbook>
-            {#each Object.entries(devices) as [key, device]}
-                <NotebookPage
-                    bind:selected={
-                        () => {return currentDevice === device},
-                        (value) => {currentDevice = device}
+    <ListDetail
+        placeholder={translate("Click on a device to configure it, or click 'Add device' to setup a new device")}
+    >
+        {#each Object.entries(devices) as [key, device], i (key)}
+            <ListDetailItem
+                bind:selected={
+                    () => currentDevice === device,
+                    (value) => {
+                        if (value) {
+                            currentDevice = device
+                        }
                     }
-                    label={device.name} 
-                    data={device}
-                    close={(evt) => delete devices[key]}
-                >
-                    <DeviceDetails
-                        device={device}
-                    ></DeviceDetails>
-                </NotebookPage>
-            {/each}
-            <!-- placeholder page -->
-            {#if Object.keys(devices).length === 0}
-            <NotebookPage
-                label=""
-                selected
+                }
+                initial={i===0}
+                data={device}
+                onkeydown={evt => {
+                    // remove device on Delete (Mac keyboards label Backspace as "delete", so accept that too)
+                    if (["Delete", "Backspace"].includes(evt.key)) {
+                        evt.preventDefault()
+                        removeDevice(key)
+                    }
+                }}
             >
-                <div class=placeholder-page>
-                    <p>{translate("No devices have been setup.")}</p>
-                    <p>{translate("Click \"Add device\" to add a new device, or import devices from a .json file.")}</p>
-                </div>
-            </NotebookPage>
-            {/if}
+                {#snippet label()}
+                    <h4>{device.name}</h4>
+                    {profiles.devices.value[device.tag]?.label || device.tag}
+                {/snippet}
 
+                <DeviceDetails
+                    device={device}
+                ></DeviceDetails>
+            </ListDetailItem>
+        {/each}
+        <!-- placeholder message -->
+        {#if Object.keys(devices).length === 0}
+            <div class=placeholder>
+                <p>{translate("No devices have been setup.")}</p>
+                <p>{translate("Click \"Add device\" to add a new device, or import devices from a .json file.")}</p>
+            </div>
+        {/if}
+        <div class=list-ctrls>
             {#if electron}
-                <ButtonTab
-                    callback={(evt) => showAddDeviceDialog = true}
-                    label={translate("+ Add device")}
-                    tooltip={electron
-                        ? translate("Setup a currently connected device")
-                        : translate("Device setup not available in web-only")
-                    }
-                    disabled={!electron}
+                <Button
+                    onclick={(evt) => showAddDeviceDialog = true}
+                    label={translate("Add device")}
+                    icon="/icons/btn-add.svg"
+                    tooltip={translate("Setup a currently connected device")}
+                    small
+                    horizontal
                 />
-                <AddDeviceDialog
-                    bind:shown={showAddDeviceDialog}
+            {:else}
+                <Button
+                    onclick={openDevicesFile}
+                    label={translate("Import devices")}
+                    icon="/icons/btn-open.svg"
+                    tooltip={translate("Import devices from a .json file")}
+                    small
+                    horizontal
                 />
             {/if}
-            <ButtonTab
-                callback={openDevicesFile}
-                label={translate("⭱ Import devices")}
-                tooltip={translate("Import devices from a .json file")}
+            {#if currentDevice !== undefined}
+                <Button
+                    onclick={removeCurrentDevice}
+                    label={translate("Remove device")}
+                    icon="/icons/btn-delete.svg"
+                    tooltip={translate("Remove the selected device")}
+                    small
+                    horizontal
+                />
+            {/if}
+        </div>
+        {#if electron}
+            <AddDeviceDialog
+                bind:shown={showAddDeviceDialog}
             />
-        </Listbook>
-    </div>
+        {/if}
+    </ListDetail>
+
+    {#snippet buttons()}
+        <DialogButton
+            action=OK
+            onclick={apply}
+            disabled={btnsDisabled.OK}
+        />
+        <DialogButton
+            action=APPLY
+            onclick={apply}
+            disabled={btnsDisabled.APPLY}
+        />
+        <DialogButton
+            label={translate("Export")}
+            onclick={saveDevicesFile}
+        />
+        <DialogButton
+            action=CANCEL
+            onclick={restore.apply}
+        />
+    {/snippet}
 </Dialog>
 
 <style>
-    .container {
-        padding: 1rem;
-        height: 100%;
-        box-sizing: border-box;
+    .placeholder {
+        color: var(--outline);
     }
-    .placeholder-page {
-        padding: 0 1rem;
-        width: 30rem;
-        color: var(--outline)
+    .list-ctrls {
+        display: flex;
+        flex-direction: column;
+        flex-wrap: wrap;
+        gap: .5rem;
     }
 </style>

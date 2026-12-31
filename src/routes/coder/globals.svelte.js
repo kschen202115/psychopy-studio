@@ -1,12 +1,22 @@
 import { Script } from "$lib/experiment/script.svelte"
 import { openIn } from "$lib/utils/views.svelte"
-import { python } from "$lib/globals.svelte"
+import { electron, python } from "$lib/globals.svelte"
 import { parsePath, mime } from "$lib/utils/files"
-import { electron } from "$lib/globals.svelte"
 
 export let current = $state({
-    pages: [],
+    pages: [
+        new Script({
+            file: undefined,
+            parent: undefined,
+            name: "untitled.py",
+            stem: "untitled",
+            ext: ".py"
+        })
+    ],
     tab: 0,
+    shelltab: "stdout",
+    navigationtab: "outline",
+    directory: undefined,
     openFile: async file => {
         if (typeof file === "string") {
             file = parsePath(file)
@@ -21,7 +31,7 @@ export let current = $state({
             return
         }
         // convert psydat
-        if (file.ext === ".psydat") {
+        if (python && file.ext === ".psydat") {
             let fileCSV = await python.liaison.send("app", {
                 command: "run",
                 args: [
@@ -38,10 +48,26 @@ export let current = $state({
             mimeType.startsWith("text") ||
             [
                 "application/json", 
-                "application/xml"
+                "application/xml",
+                "application/javascript"
             ].includes(mimeType)
         )) {
-            electron.files.openExternal(file.file)
+            electron?.files.openExternal(file.file)
+            return
+        }
+        // Two browser files with the same name can belong to different folders.
+        if (!electron) {
+            for (const [index, page] of current.pages.entries()) {
+                if (page.file.handle?.kind === "file" && file.handle?.kind === "file" &&
+                    await page.file.handle.isSameEntry(file.handle)) {
+                    current.tab = index
+                    return
+                }
+            }
+            const script = new Script(file)
+            await script.fromFile(file)
+            current.pages.push(script)
+            current.tab = current.pages.length - 1
             return
         }
         // if file not already open, open it

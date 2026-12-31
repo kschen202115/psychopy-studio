@@ -1,13 +1,14 @@
 <script>
     import { LoopInitiator } from '$lib/experiment/flow.svelte.js';
-    import { ParamsNotebook } from '$lib/paramCtrls/index.js';
-    import { Menu, MenuItem } from '$lib/utils/menu';
-    import { Button } from '$lib/utils/buttons';
+    import { ParamsNotebook } from '$lib/ui/paramCtrls/index.js';
+    import { Menu, MenuItem } from '$lib/ui/menu';
+    import { Button } from '$lib/ui/button';
     import { getContext } from "svelte";
-    import Dialog from "$lib/utils/dialog/Dialog.svelte";
-    import { profiles, pending, profileSources } from "$lib/experiment/profiles.svelte";
+    import Dialog from "$lib/ui/dialog/Dialog.svelte";
+    import { DialogButton } from "$lib/ui/dialog";
+    import { profiles } from "$lib/experiment/profiles.svelte";
     import { translate } from "$lib/translation";
-
+    
     let current = getContext("current");
 
     let showDialog = $state(false)
@@ -34,69 +35,80 @@
     class=container
 >
     <!-- button to open add Loop menu -->
-    <Button
+    <Button 
         label={translate("Add Loop")}
         icon="/icons/btn-loop.svg"
         tooltip={translate("Add a loop to the experiment flow")}
         onclick={() => showMenu = true}
         disabled={current.inserting}
         horizontal
-    ></Button>
+        stretch
+    />
 
     <!-- menu for choosing new loop type -->
-    <Menu
+    <Menu 
         bind:shown={showMenu}
     >
-        {#await pending.loops.promise}
-            <MenuItem
+        {#await profiles.loops.pending.promise}
+            <MenuItem 
                 label={translate("Loading loops...")}
             />
-        {:then loops}
-            {#if profileSources.loops === "fallback"}
-                <MenuItem
-                    label={translate("Using fallback loop profiles")}
-                    disabled
-                />
-            {/if}
-            {#each Object.entries(loops) as [loopType, loopProfile]}
+        {:then}
+            {#each Object.entries(profiles.loops.value) as [loopType, loopProfile]}
                 {#if !loopProfile.hidden}
-                    <MenuItem
+                    <MenuItem 
                         label={translate("New {}...").replace("{}", loopProfile.label?.toLowerCase?.() || loopType)}
                         onclick={() => {
                             // create blank Loop
                             current.inserting = new LoopInitiator(loopType)
                             current.inserting.exp = current.experiment;
+                            // make name valid
+                            if (current.inserting.params['name']) {
+                                current.inserting.params['name'].val = current.experiment.resolveNameConflict(current.inserting.name)
+                            }
                             // show dialog
                             showDialog = true
                         }}
                     />
                 {/if}
             {/each}
+        {:catch}
+            <MenuItem 
+                label={translate("Failed to load loops")}
+            />
         {/await}
     </Menu>
 
     <!-- dialog for creating a new Loop -->
     {#if current.inserting instanceof LoopInitiator}
-    <Dialog
-        id=new-loop
+    <Dialog 
+        data-testid=new-loop 
         title={translate("New loop")}
-        bind:shown={showDialog}
+        bind:shown={showDialog} 
         onopen={() => current.inserting.restore.set()}
-        buttons={{
-            OK: (evt) => {},
-            CANCEL: (evt) => {
-                current.inserting.restore.apply()
-                // stop inserting
-                current.inserting = undefined;
-            },
-            HELP: "https://www.psychopy.org/builder/flow.html#loops",
-        }}
-        buttonsDisabled={btnsDisabled}
     >
-        <ParamsNotebook
+        <ParamsNotebook 
             bind:valid={valid}
             element={current.inserting}
         />
+        {#snippet buttons()}
+            <DialogButton
+                action=OK
+                disabled={btnsDisabled.OK}
+            />
+            <DialogButton
+                action=CANCEL
+                onclick={(evt) => {
+                    current.inserting.restore.apply()
+                    // stop inserting
+                    current.inserting = undefined;
+                }}
+            />
+            <DialogButton
+                action=HELP
+                onclick="https://www.psychopy.org/builder/flow.html#loops"
+            />
+        {/snippet}
     </Dialog>
     {/if}
 </div>

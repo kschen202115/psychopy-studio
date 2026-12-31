@@ -1,5 +1,5 @@
 <script>
-    import { MessageDialog } from "$lib/utils/dialog";
+    import { MessageDialog } from "$lib/ui/dialog";
     import { getContext } from "svelte";
     import { python } from "$lib/globals.svelte";
     import { translate } from "$lib/translation";
@@ -17,18 +17,18 @@
 
 
 {#if shown}
-    {#await python.uv.python({
-        python: "3.10",
-        psychopy: current.experiment.settings.params['Use version']?.val
-    })}
+    {#await current.experiment.ready.then(
+        () => python.uv.python({
+            python: "3.10",
+            psychopy: current.experiment.settings.params['Use version']?.val
+        })
+    )}
         <MessageDialog
-            id=install-prompt
+            data-testid=install-prompt
             bind:shown={shown}
-            buttons={{
-                CANCEL: (evt) => {},
-            }}
+            buttons={["CANCEL"]}
         >
-            {translate("Installing PsychoPy {}...").replace("{}", current.experiment.settings.params['Use version']?.val)}
+            {translate("Installing PsychoPy {}...").replace("{}", current.experiment.settings?.params['Use version']?.val)}
         </MessageDialog>
     {:then executable}
         {#await action(executable)}

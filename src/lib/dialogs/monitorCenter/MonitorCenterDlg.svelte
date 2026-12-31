@@ -1,6 +1,6 @@
 <script>
-    import { Dialog } from "$lib/utils/dialog";
-    import { Listbook, Notebook, NotebookPage, ButtonTab } from "$lib/utils/notebook";
+    import { Dialog, DialogButton } from "$lib/ui/dialog";
+    import { Notebook, NotebookPage, ButtonTab } from "$lib/ui/notebook";
     import { python } from "$lib/globals.svelte";
     import { MonitorConfiguration } from "./configuration.svelte";
     import { translate } from "$lib/translation";
@@ -118,11 +118,6 @@
 
 <Dialog
     title={translate("Monitor Center")}
-    buttons={{
-        OK: monitors.save,
-        APPLY: monitors.save,
-        CANCEL: monitors.refresh
-    }}
     bind:shown={shown}
 >
     <div class=content>
@@ -130,9 +125,10 @@
             {#await monitors.promise}
                 {translate("Loading monitors...")}
             {:then}
-                {#each Object.entries(monitors.all) as [name, details]}
+                {#each Object.entries(monitors.all) as [name, details], i}
                     <NotebookPage
                         bind:label={monitors.all[name].name}
+                        initial={i===0}
                         close={evt => delete monitors.all[name]}
                         bind:selected={
                             () => monitors.selection.monitor === name,
@@ -154,10 +150,26 @@
             />
         </Notebook>
     </div>
+    {#snippet buttons()}
+        <DialogButton
+            action=OK
+            onclick={monitors.save}
+        />
+        <DialogButton
+            action=APPLY
+            onclick={monitors.save}
+        />
+        <DialogButton
+            action=CANCEL
+            onclick={monitors.refresh}
+        />
+    {/snippet}
 </Dialog>
 
 <style>
     .content {
+        display: flex;
+        flex-direction: column;
         padding: 1rem;
         min-width: 35rem;
         height: 100%;

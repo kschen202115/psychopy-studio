@@ -1,9 +1,10 @@
 <script>
     import { Routine } from "$lib/experiment"
-    import { Menu, MenuItem } from '$lib/utils/menu';
-    import Dialog from '$lib/utils/dialog/Dialog.svelte';
-    import { ParamsNotebook } from '$lib/paramCtrls/index.js';
-    import { Button } from '$lib/utils/buttons';
+    import { Menu, MenuItem } from '$lib/ui/menu';
+    import Dialog from '$lib/ui/dialog/Dialog.svelte';
+    import { DialogButton } from '$lib/ui/dialog';
+    import { ParamsNotebook } from '$lib/ui/paramCtrls/index.js';
+    import { Button } from '$lib/ui/button';
     import { getContext } from "svelte";
     import { translate } from "$lib/translation";
     
@@ -27,24 +28,36 @@
         }}
         disabled={current.inserting}
         horizontal
-    ></Button>
+        stretch
+    />
     
     <!-- menu for adding a Routine -->
     <Menu 
         bind:shown={showMenu}
     >
+        <!-- creating a Routine needs profiles, so wait for them -->
+        {#await current.experiment.ready}
+            <MenuItem 
+                label={translate("Loading Routines...")}
+            />
+        {:then}
+            <MenuItem 
+                label={translate("New Routine...")}
+                onclick={() => {
+                    // create blank Routine
+                    current.inserting = new Routine()
+                    // show dialog
+                    showNewRoutineDialog = true
+                }}
+            />
+        {:catch}
+            <MenuItem 
+                label={translate("Failed to load Routines")}
+            />
+        {/await}
+        {#each current.experiment.routines as routine}
         <MenuItem 
-            label={translate("New Routine...")}
-            onclick={() => {
-                // create blank Routine
-                current.inserting = new Routine()
-                // show dialog
-                showNewRoutineDialog = true
-            }}
-        />
-        {#each Object.entries(current.experiment.routines) as [name, routine]}
-        <MenuItem 
-            label={name}
+            label={routine.name}
             onclick={() => {
                 // set this Routine as the one to insert
                 current.inserting = routine
@@ -57,37 +70,39 @@
 <!-- dialog for creating a new Routine -->
 {#if current.inserting instanceof Routine}
     <Dialog 
-        id=new-routine
+        data-testid=new-routine
         title={translate("New Routine")}
         bind:shown={showNewRoutineDialog} 
         onopen={() => current.inserting.settings.restore.set()}
-        buttons={{
-            OK: (evt) => {
-                // record undo point before adding
-                current.experiment.history.update(`new Routine`)
-                // add to experiment
-                current.inserting.exp = current.experiment
-                current.experiment.routines[current.inserting.name] = current.inserting
-            },
-            CANCEL: (evt) => {
-                current.inserting.settings.restore.apply()
-                // stop inserting
-                current.inserting = undefined;
-            },  
-            HELP: "https://www.psychopy.org/builder/routines.html#routines",
-        }}
-        buttonsDisabled={{
-            OK: !Object.values(current.inserting.settings.params).every(
-                param => param.valid?.value
-            ),
-            APPLY: !Object.values(current.inserting.settings.params).every(
-                param => param.valid?.value
-            ),
-        }}
     >
         <ParamsNotebook 
             element={current.inserting.settings}
         />
+        {#snippet buttons()}
+            <DialogButton
+                action=OK
+                onclick={(evt) => {
+                    // add to experiment
+                    current.inserting.exp = current.experiment
+                    current.experiment.routines.push(current.inserting)
+                }}
+                disabled={!Object.values(current.inserting.settings.params).every(
+                    param => param.valid?.value
+                )}
+            />
+            <DialogButton
+                action=CANCEL
+                onclick={(evt) => {
+                    current.inserting.settings.restore.apply()
+                    // stop inserting
+                    current.inserting = undefined;
+                }}
+            />
+            <DialogButton
+                action=HELP
+                onclick="https://www.psychopy.org/builder/routines.html#routines"
+            />
+        {/snippet}
     </Dialog>
 {/if}
 

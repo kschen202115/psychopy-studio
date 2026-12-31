@@ -1,7 +1,6 @@
+import { electron as web } from "$web/preload.js";
 import path from "path-browserify";
 import { electron } from "$lib/globals.svelte"
-import { isWebPath, readWebFS, writeWebFS } from "$lib/webfs/storage.js"
-import { pickWebFSFile } from "$lib/webfs/picker.svelte.js"
 import { Mime } from 'mime/lite';
 import standardTypes from 'mime/types/standard.js';
 import otherTypes from 'mime/types/other.js';
@@ -16,13 +15,11 @@ mime.define({
     "text/config": ["cfg"],
 })
 
+
 /**
  * path-browserify is fine, but it's no pathlib.Path
  */
 export function parsePath(file) {
-    // coerce nullish/non-string input to a string so we never crash (e.g. an
-    // unnamed experiment stores filename: undefined; see Experiment.fromJSON)
-    file = String(file ?? "")
     // replace \ (path hates this for some reason)
     file = file.replaceAll("\\", "/")
     // parse
@@ -35,6 +32,71 @@ export function parsePath(file) {
         stem: parsed.name,
         ext: parsed.ext
     }
+}
+
+
+/**
+ * Get a file path relative to a folder, if the file is inside that folder.
+ *
+ * @param {string} file Absolute path to the file
+ * @param {string|undefined} folder Folder to make the path relative to (e.g. the experiment's folder)
+ * @returns {string} Path relative to `folder` if the file is inside it, otherwise `file` unchanged
+ */
+export function relativeIfInside(file, folder) {
+    // nothing to be relative to
+    if (!folder) {
+        return file
+    }
+    // handle Windows-style separators
+    let posixFile = file.replaceAll("\\", "/")
+    let posixFolder = folder.replaceAll("\\", "/")
+    // get relative path
+    let rel = path.relative(posixFolder, posixFile)
+    // if outside the folder (or on another drive), keep it absolute
+    if (rel === ".." || rel.startsWith("../") || path.isAbsolute(rel)) {
+        return file
+    }
+
+    return rel
+}
+
+
+/**
+ * Convert a flat list of file paths into a nested tree reflecting the folder structure. Folders
+ * are represented as `{name, children}` objects and files as strings, e.g.
+ *
+ *     ["a/b.png", "c/a/d.csv"]
+ *
+ * becomes
+ *
+ *     [{name: "a", children: ["b.png"]}, {name: "c", children: [{name: "a", children: ["d.csv"]}]}]
+ */
+export function pathsToTree(paths) {
+    let root = []
+    for (let file of paths) {
+        // split into parts (handling \ as well as /), ignoring empty segments
+        let parts = file.replaceAll("\\", "/").split("/").filter(Boolean)
+        // start at the top level
+        let level = root
+        // descend through folders, creating as needed
+        for (let name of parts.slice(0, -1)) {
+            let folder = level.find(
+                item => typeof item === "object" && item.name === name
+            )
+            if (folder === undefined) {
+                folder = {name: name, children: []}
+                level.push(folder)
+            }
+            level = folder.children
+        }
+        // add file at the bottom
+        let name = parts.at(-1)
+        if (name !== undefined && !level.includes(name)) {
+            level.push(name)
+        }
+    }
+
+    return root
 }
 
 
@@ -63,7 +125,8 @@ export function electronFilters(filters) {
 
 export async function browseFileOpen(
     filters=[],
-    defaultPath=""
+    defaultPath="",
+    selectMultiple=false
 ) {
     let output
     if (electron) {
@@ -71,44 +134,41 @@ export async function browseFileOpen(
         if (await electron.platform() === "win32") {
             defaultPath = defaultPath.replaceAll("/", "\\")
         }
+        // work out properties for dialog
+        let properties = ["openFile", "createDirectory"]
+        if (selectMultiple) {
+            properties.push("multiSelections")
+        }
         // get file path from electron dialog
-        let file = await electron.files.openDialog({
-            properties: ["openFile", "createDirectory"],
+        let files = await electron.files.openDialog({
+            properties: properties,
             defaultPath: defaultPath,
             filters: electronFilters(filters)
         })
         // abort if no file
-        if (file === undefined) {
+        if (files === undefined) {
             return
         }
+        // convert if array has been objectified (bug in electron-playwright-helpers==3.1.2 causes this in tests)
+        if (typeof files === "object" && !Array.isArray(files)) {
+            files = Object.values(files)
+        }
         // parse
-        output = parsePath(file[0])
+        output = files.map(
+            file => parsePath(file)
+        )
     } else {
-        // in browser mode, files live in WebFS (browser storage); the picker
-        // also lets the user upload files from their computer, dropping them
-        // into the calling context's folder (e.g. the experiment's folder)
-        let file = await pickWebFSFile({
-            mode: "open",
-            extensions: filterExtensions(filters),
-            uploadPrefix: defaultPath || "uploads",
-        })
-        // abort if no file
-        if (file === undefined) {
-            return
-        }
-        // parse
-        output = parsePath(file)
+        const handles = await web.files.openDialog({ types: filters, multiple: selectMultiple })
+        if (!handles.length) return
+        output = handles.map(handle => ({ ...parsePath(handle.name), handle }))
+    }
+
+    // reduce to a single file if multiselect not enabled
+    if (!selectMultiple) {
+        output = output[0]
     }
 
     return output
-}
-
-
-/**
- * Flatten a filters list in the JS style to a list of extensions, e.g. [".psyexp"]
- */
-function filterExtensions(filters) {
-    return filters.map(item => Object.values(item.accept || {}).flat()).flat()
 }
 
 
@@ -131,18 +191,12 @@ export async function browseFileSave(
         // parse path
         output = parsePath(file)
     } else {
-        // in browser mode, files live in WebFS (browser storage)
-        let file = await pickWebFSFile({
-            mode: "save",
-            extensions: filterExtensions(filters),
-            defaultName: defaultFile,
+        const handle = await web.files.saveDialog({
+            types: filters,
+            suggestedName: parsePath(defaultFile).name
         })
-        // abort if no file
-        if (file === undefined) {
-            return
-        }
-        // parse path
-        output = parsePath(file)
+        if (!handle) return
+        output = { ...parsePath(handle.name), handle }
     }
 
     return output
@@ -155,12 +209,10 @@ export async function readFile(file) {
         file = parsePath(file)
     }
     // load content from file
-    if (isWebPath(file)) {
-        return await readWebFS(file.file)
-    } else if (electron) {
+    if (electron) {
          return await electron.files.load(file.file)
     } else {
-        return await file.handle.text()
+        return await web.files.load(file)
     }
 }
 
@@ -171,19 +223,9 @@ export async function writeFile(file, content) {
         file = parsePath(file)
     }
     // write content to file
-    if (isWebPath(file)) {
-        await writeWebFS(file.file, content)
-    } else if (electron) {
-        await electron.files.save(
-            file.file, 
-            content
-        )
+    if (electron) {
+        await electron.files.save(file.file, content)
     } else {
-        // get file writable from handle
-        let writable = await file.handle.createWritable();
-        // write to file
-        await writable.seek(0);
-        await writable.write(content);
-        await writable.close();
+        await web.files.save(file, content)
     }
 }

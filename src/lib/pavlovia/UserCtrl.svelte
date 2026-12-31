@@ -1,7 +1,9 @@
 <script>
-    import { DropdownButton } from "$lib/utils/buttons";
+    import { Button } from "$lib/ui/button";
+    import { MessageDialog } from "$lib/ui/dialog"
+    import { marked } from "marked";
     import { getContext, onMount } from "svelte";
-    import { MenuItem, MenuSeparator, SubMenu } from "$lib/utils/menu";
+    import { MenuItem, MenuSeparator, SubMenu } from "$lib/ui/menu";
     import { git } from "$lib/globals.svelte";
     import { translate } from "$lib/translation";
 
@@ -16,25 +18,42 @@
             users => current.user = current.user ? current.user : users?.[0]
         )
     )
+
+    let warnings = $state({
+        show: false,
+        text: ""
+    })
+
+    function validateUsername(user) {
+        // username can't be all numbers
+        if (user.match(/^\d+$/)) {
+            warnings.show = true
+            warnings.text = translate(
+                "Pavlovia usernames should not be all numbers.\n\nResolve online at [pavlovia.org](https://gitlab.pavlovia.org/-/profile/account)."
+            )
+        }
+    }
+
+    
 </script>
 
-{#await loading then loaded}
-    {#key current.user}
-        {#await git.getUserInfo($state.snapshot(current.user)) then profile}
-            <DropdownButton
-                label={profile?.username || translate("No user")}
-                icon={profile?.avatar_url}
-                onclick={(evt) => {
-                    if (profile) {
-                        window.open(profile.web_url);
-                    }
-                }}
-                disabled={!profile}
-            >
+
+{#key current.user}
+    {#await git.getUserInfo($state.snapshot(current.user)) then profile}
+        <Button
+            label={profile?.username || translate("No user")}
+            onclick={(evt) => {
+                if (profile) {
+                    window.open(profile.web_url);
+                }
+            }}
+            disabled={!profile}
+        >
+            {#snippet menu(shown)}
                 <MenuItem
                     label={translate("Edit user...")}
                     icon="/icons/btn-edit.svg"
-                    onclick={evt => window.open("https://gitlab.pavlovia.org/-/profile", "_blank")}
+                    onclick={evt => window.open("https://gitlab.pavlovia.org/-/user_settings/profile", "_blank")}
                 />
                 <SubMenu 
                     label={translate("Switch user...")}
@@ -46,15 +65,21 @@
                                 onclick={evt => current.user = username}
                             />
                         {/each}
+                        <MenuSeparator />
                     {/await}
-                    <MenuSeparator />
                     <MenuItem
                         label={translate("New user...")}
                         onclick={async evt => {
+                            // do login
                             let user = await git.login()
+                            // if successful...
                             if (user) {
+                                // update current user info
                                 current.user = user
+                                // confirm that username is okay
+                                validateUsername(user)
                             }
+                            
                         }}
                     />
                 </SubMenu>
@@ -80,7 +105,15 @@
                         }}
                     />
                 {/if}
-            </DropdownButton>
-        {/await}
-    {/key}
-{/await}
+            {/snippet}
+        </Button>
+    {/await}
+
+    <MessageDialog
+        title={translate("User warning")}
+        bind:shown={warnings.show}
+        buttons={["OK"]}
+    >
+        {@html marked(warnings.text)}
+    </MessageDialog>
+{/key}

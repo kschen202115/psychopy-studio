@@ -1,14 +1,14 @@
 <script>
-    import { Dialog } from "$lib/utils/dialog";
+    import { Dialog, DialogButton } from "$lib/ui/dialog";
     
-    import { CompactButton, PanelButton } from "$lib/utils/buttons";
+    import { Button, PanelButton } from "$lib/ui/button";
     import { sanitizeImportString } from "$lib/utils/tools/imports.js";
     import DeviceListItem from "./DeviceListItem.svelte";
-    import { ParamCtrl } from "$lib/paramCtrls";
+    import { ParamCtrl } from "$lib/ui/paramCtrls";
     import { Device, Param } from "$lib/experiment"
     import { setContext } from "svelte";
     import { devices, python } from "$lib/globals.svelte";
-    import { pending as profilesPending, profiles, refreshProfileKind } from "$lib/experiment/profiles.svelte";
+    import { profiles, refresh } from "$lib/experiment/profiles.svelte";
     import { translate } from "$lib/translation";
 
     let {
@@ -25,10 +25,6 @@
 
     let timeout = $state.raw(60000)
 
-    function refresh(evt) {
-        refreshProfileKind("devices", "psychopy.experiment:getDeviceProfiles")
-    }
-
     let disableBtns = $derived({
         OK: !param.valid.value || !selection
     })
@@ -36,7 +32,7 @@
 </script>
 
 <Dialog
-    id=add-device
+    data-testid=add-device
     title={translate("Add device...")}
     bind:shown={shown}
     onopen={evt => {
@@ -49,15 +45,6 @@
             panelsOpen[key] = false;
         }
     }}
-    buttons={{
-        OK: (evt) => {
-            // populate
-            devices[param.val] = new Device(selection.backend.__name__, selection.device);
-            devices[param.val].params['name'].val = param.val;
-        },
-        CANCEL: (evt) => {}
-    }}
-    buttonsDisabled={disableBtns}
 >
     <div class=container>
         <ParamCtrl
@@ -68,21 +55,22 @@
             class=label
             style:margin-bottom="-.5rem"
         >
-            <span style:flex-grow={1}>Available devices</span>
-            <CompactButton
+            <span style:flex-grow={1}>{translate("Available devices")}</span>
+            <Button
                 icon="/icons/btn-refresh.svg"
                 tooltip={translate("Refresh")}
-                onclick={refresh}
+                onclick={evt => refresh("devices")}
+                small
             />
         </div>
         <div class=devices-list>
-            {#await profilesPending.devices.promise}
+            {#await profiles.devices.pending.promise}
                 <div class=loading-msg>
                     {translate("Getting device backends...")}
                 </div>
             {:then}
-                {#if profiles.devices}
-                    {#each Object.values(profiles.devices).filter(profile => profile.device) as backend}
+                {#if profiles.devices.value}
+                    {#each Object.values(profiles.devices.value).filter(profile => profile.device) as backend}
                         {#await python.liaison.send("app", {
                             command: "run",
                             args: ["psychopy.hardware.manager:DeviceManager.getAvailableDevices", sanitizeImportString(backend.device)]
@@ -122,10 +110,11 @@
                                         style:flex-grow={1}
                                         bind:value={timeout} 
                                     />
-                                    <CompactButton
+                                    <Button
                                         icon="/icons/btn-refresh.svg"
                                         tooltip={translate("Retry")}
-                                        onclick={refresh}
+                                        onclick={evt => refresh("devices")}
+                                        small
                                     />
                                 </div>
                             </div>
@@ -137,6 +126,18 @@
             {/await}
         </div>
     </div>
+    {#snippet buttons()}
+        <DialogButton
+            action=OK
+            onclick={(evt) => {
+                // populate
+                devices[param.val] = new Device(selection.backend.__name__, selection.device);
+                devices[param.val].params['name'].val = param.val;
+            }}
+            disabled={disableBtns.OK}
+        />
+        <DialogButton action=CANCEL />
+    {/snippet}
 </Dialog>
 
 <style>
